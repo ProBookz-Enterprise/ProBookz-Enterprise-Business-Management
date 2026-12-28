@@ -1,0 +1,162 @@
+/* Reusable UI pieces: layout blocks, tables, form fields, generic record form. */
+import { useState, type FormEvent, type ReactNode } from "react";
+import { fmtDate, money, setQuery, monthStart, todayStr, useRoute } from "./lib";
+
+export function Page({ title, actions, children }: { title: string; actions?: ReactNode; children: ReactNode }) {
+  return (
+    <div className="page">
+      <div className="page-head"><h1>{title}</h1>{actions && <div className="row noprint">{actions}</div>}</div>
+      {children}
+    </div>
+  );
+}
+export const Card = ({ title, children, actions, className }: { title?: ReactNode; children: ReactNode; actions?: ReactNode; className?: string }) => (
+  <section className={"card " + (className ?? "")}>
+    {(title || actions) && <div className="card-head">{title && <h2>{title}</h2>}{actions && <div className="row noprint">{actions}</div>}</div>}
+    {children}
+  </section>
+);
+export const Loading = () => <div className="muted pad">Loading…</div>;
+export const ErrorBox = ({ error }: { error: string }) => <div className="err-box">{error}</div>;
+export const Empty = ({ text = "Nothing here yet." }: { text?: string }) => <div className="muted pad">{text}</div>;
+export const Money = ({ v, className }: { v: number | null | undefined; className?: string }) => <span className={"num " + (className ?? "") + ((v ?? 0) < 0 ? " neg" : "")}>{money(v)}</span>;
+export const D = ({ v }: { v: string | null | undefined }) => <>{fmtDate(v)}</>;
+export function Badge({ text, tone = "grey" }: { text: string; tone?: "green" | "red" | "amber" | "blue" | "grey" }) {
+  return <span className={"badge " + tone}>{text}</span>;
+}
+export const Stat = ({ label, value, tone, sub }: { label: string; value: ReactNode; tone?: string; sub?: ReactNode }) => (
+  <div className={"stat " + (tone ?? "")}><div className="stat-label">{label}</div><div className="stat-value">{value}</div>{sub && <div className="stat-sub">{sub}</div>}</div>
+);
+
+export interface Col<T> { h: string; r?: boolean; c: (row: T) => ReactNode; total?: (rows: T[]) => number }
+export function Table<T>({ cols, rows, empty, rowKey, onRow }: { cols: Col<T>[]; rows: T[] | undefined; empty?: string; rowKey?: (r: T, i: number) => string; onRow?: (r: T) => void }) {
+  if (!rows) return <Loading />;
+  if (rows.length === 0) return <Empty text={empty} />;
+  const hasTotals = cols.some((c) => c.total);
+  return (
+    <div className="table-wrap">
+      <table>
+        <thead><tr>{cols.map((c, i) => <th key={i} className={c.r ? "r" : ""}>{c.h}</th>)}</tr></thead>
+        <tbody>
+          {rows.map((r, i) => (
+            <tr key={rowKey ? rowKey(r, i) : i} className={onRow ? "click" : ""} onClick={onRow ? () => onRow(r) : undefined}>
+              {cols.map((c, j) => <td key={j} className={c.r ? "r" : ""}>{c.c(r)}</td>)}
+            </tr>
+          ))}
+        </tbody>
+        {hasTotals && (
+          <tfoot><tr>{cols.map((c, j) => <td key={j} className={c.r ? "r" : ""}>{c.total ? <Money v={c.total(rows)} /> : j === 0 ? "Total" : ""}</td>)}</tr></tfoot>
+        )}
+      </table>
+    </div>
+  );
+}
+export const sum = <T,>(rows: T[], f: (r: T) => number) => rows.reduce((a, r) => a + (Number(f(r)) || 0), 0);
+
+export function Tabs({ tabs, value, onChange }: { tabs: [string, string][]; value: string; onChange: (v: string) => void }) {
+  return <div className="tabs noprint">{tabs.map(([k, l]) => <button key={k} type="button" className={k === value ? "on" : ""} onClick={() => onChange(k)}>{l}</button>)}</div>;
+}
+
+/** From / to filter kept in the URL (?from=&to=). */
+export function useRange(defFrom = monthStart(), defTo = todayStr()) {
+  const { query } = useRoute();
+  return { from: query.get("from") ?? defFrom, to: query.get("to") ?? defTo };
+}
+export function RangeFilter({ from, to, children }: { from: string; to: string; children?: ReactNode }) {
+  return (
+    <div className="row filters noprint">
+      <label>From <input type="date" value={from} onChange={(e) => setQuery({ from: e.target.value })} /></label>
+      <label>To <input type="date" value={to} onChange={(e) => setQuery({ to: e.target.value })} /></label>
+      {children}
+    </div>
+  );
+}
+
+// ---------------- form fields ----------------
+export type Opt = [string, string];
+export interface FieldSpec {
+  k: string; l: string;
+  t?: "text" | "number" | "date" | "select" | "check" | "textarea" | "list" | "multi" | "email" | "month";
+  o?: Opt[]; req?: boolean; blank?: string; help?: string; wide?: boolean; step?: string; nullable?: boolean;
+}
+
+export function Field({ f, value, onChange }: { f: FieldSpec; value: unknown; onChange: (v: unknown) => void }) {
+  const t = f.t ?? "text";
+  const label = <span className="lbl">{f.l}{f.req && <b className="req">*</b>}</span>;
+  if (t === "check") return <label className="check"><input type="checkbox" checked={!!value} onChange={(e) => onChange(e.target.checked)} /> {f.l}</label>;
+  if (t === "select")
+    return (
+      <label className={f.wide ? "wide" : ""}>{label}
+        <select value={(value as string) ?? ""} required={f.req} onChange={(e) => onChange(e.target.value || null)}>
+          {(f.blank !== undefined || !f.req) && <option value="">{f.blank ?? "—"}</option>}
+          {f.req && f.blank === undefined && !value && <option value="">Choose…</option>}
+          {(f.o ?? []).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+        </select>
+        {f.help && <small className="muted">{f.help}</small>}
+      </label>
+    );
+  if (t === "multi") {
+    const set = new Set((value as string[]) ?? []);
+    return (
+      <div className="wide multi">{label}
+        <div className="multi-box">
+          {(f.o ?? []).map(([v, l]) => (
+            <label key={v} className="check"><input type="checkbox" checked={set.has(v)} onChange={(e) => { const n = new Set(set); if (e.target.checked) n.add(v); else n.delete(v); onChange([...n]); }} /> {l}</label>
+          ))}
+        </div>
+      </div>
+    );
+  }
+  if (t === "textarea" || t === "list")
+    return (
+      <label className="wide">{label}
+        <textarea rows={t === "list" ? 3 : 3} value={t === "list" ? ((value as string[]) ?? []).join("\n") : ((value as string) ?? "")}
+          onChange={(e) => onChange(t === "list" ? e.target.value.split("\n") : e.target.value)} />
+        {f.help && <small className="muted">{f.help}</small>}
+      </label>
+    );
+  return (
+    <label className={f.wide ? "wide" : ""}>{label}
+      <input type={t} step={t === "number" ? f.step ?? "0.01" : undefined} required={f.req}
+        value={value === null || value === undefined ? "" : String(value)}
+        onChange={(e) => onChange(t === "number" ? (e.target.value === "" ? null : Number(e.target.value)) : t === "date" || t === "month" ? e.target.value || null : e.target.value)} />
+      {f.help && <small className="muted">{f.help}</small>}
+    </label>
+  );
+}
+
+/** Generic form for one object, driven by field specs. */
+export function RecordForm<T extends Record<string, unknown>>({ fields, initial, onSubmit, submitLabel = "Save", onCancel, cols = 3 }: {
+  fields: FieldSpec[]; initial: T; onSubmit: (v: T) => Promise<unknown> | void; submitLabel?: string; onCancel?: () => void; cols?: number;
+}) {
+  const [v, setV] = useState<T>(initial);
+  const [busy, setBusy] = useState(false);
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      const clean = { ...v } as Record<string, unknown>;
+      for (const f of fields) {
+        if (f.t === "list" && Array.isArray(clean[f.k])) clean[f.k] = (clean[f.k] as string[]).map((x) => x.trim()).filter(Boolean);
+        if (f.t === "number" && (clean[f.k] === null || clean[f.k] === undefined) && !f.nullable) clean[f.k] = 0; // API number fields are not nullable unless marked
+      }
+      await onSubmit(clean as T);
+    } finally { setBusy(false); }
+  };
+  return (
+    <form onSubmit={submit} className={"form g" + cols}>
+      {fields.map((f) => <Field key={f.k} f={f} value={v[f.k]} onChange={(x) => setV((o) => ({ ...o, [f.k]: x }))} />)}
+      <div className="wide row">
+        <button className="btn" disabled={busy}>{busy ? "Saving…" : submitLabel}</button>
+        {onCancel && <button type="button" className="btn2" onClick={onCancel}>Cancel</button>}
+      </div>
+    </form>
+  );
+}
+
+export function ConfirmButton({ label, confirm, onClick, className = "lnk red" }: { label: string; confirm: string; onClick: () => void; className?: string }) {
+  return <button type="button" className={className} onClick={(e) => { e.stopPropagation(); if (window.confirm(confirm)) onClick(); }}>{label}</button>;
+}
+
+export const opts = <T extends { id: string; name: string },>(list: T[] | undefined): Opt[] => (list ?? []).map((x) => [x.id, x.name]);
+export const kv = (...values: string[]): Opt[] => values.map((v) => [v, v.replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase())]);

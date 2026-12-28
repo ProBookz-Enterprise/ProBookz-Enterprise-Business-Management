@@ -1,0 +1,181 @@
+using System.Reflection;
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
+using ProBookz.Application;
+using ProBookz.Domain;
+using ProBookz.Domain.Entities;
+
+namespace ProBookz.Infrastructure;
+
+public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext tenant) : DbContext(options)
+{
+    /// <summary>Used by the global query filters; every query is limited to this tenant.</summary>
+    public Guid TenantId => tenant.TenantId;
+    public ITenantContext Tenant => tenant;
+
+    // platform (not tenant-filtered)
+    public DbSet<Tenant> Tenants => Set<Tenant>();
+    public DbSet<User> Users => Set<User>();
+    public DbSet<Membership> Memberships => Set<Membership>();
+    public DbSet<Invitation> Invitations => Set<Invitation>();
+    public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
+    public DbSet<PasswordReset> PasswordResets => Set<PasswordReset>();
+    public DbSet<NumberSeries> NumberSeries => Set<NumberSeries>();
+    public DbSet<TenantSettings> Settings => Set<TenantSettings>();
+
+    // tenant data
+    public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
+    public DbSet<Department> Departments => Set<Department>();
+    public DbSet<Staff> Staff => Set<Staff>();
+    public DbSet<Agent> Agents => Set<Agent>();
+    public DbSet<Customer> Customers => Set<Customer>();
+    public DbSet<CashBook> CashBooks => Set<CashBook>();
+    public DbSet<Owner> Owners => Set<Owner>();
+    public DbSet<Package> Packages => Set<Package>();
+    public DbSet<Record> Records => Set<Record>();
+    public DbSet<Invoice> Invoices => Set<Invoice>();
+    public DbSet<InvoiceLine> InvoiceLines => Set<InvoiceLine>();
+    public DbSet<Enquiry> Enquiries => Set<Enquiry>();
+    public DbSet<Payment> Payments => Set<Payment>();
+    public DbSet<PaymentAllocation> PaymentAllocations => Set<PaymentAllocation>();
+    public DbSet<Expense> Expenses => Set<Expense>();
+    public DbSet<Adjustment> Adjustments => Set<Adjustment>();
+    public DbSet<Reconciliation> Reconciliations => Set<Reconciliation>();
+    public DbSet<CardStatement> CardStatements => Set<CardStatement>();
+    public DbSet<LoanDetail> LoanDetails => Set<LoanDetail>();
+    public DbSet<BankLine> BankLines => Set<BankLine>();
+    public DbSet<VatReturn> VatReturns => Set<VatReturn>();
+    public DbSet<ReferralGroup> ReferralGroups => Set<ReferralGroup>();
+    public DbSet<Company> Companies => Set<Company>();
+    public DbSet<CompanyEmployee> CompanyEmployees => Set<CompanyEmployee>();
+    public DbSet<EntityDocument> EntityDocuments => Set<EntityDocument>();
+    public DbSet<TrackedDocument> TrackedDocuments => Set<TrackedDocument>();
+    public DbSet<OfficeDocument> OfficeDocuments => Set<OfficeDocument>();
+    public DbSet<Renewal> Renewals => Set<Renewal>();
+    public DbSet<Rent> Rents => Set<Rent>();
+    public DbSet<Bill> Bills => Set<Bill>();
+    public DbSet<ChequeIn> ChequesIn => Set<ChequeIn>();
+    public DbSet<ChequeOut> ChequesOut => Set<ChequeOut>();
+    public DbSet<Reminder> Reminders => Set<Reminder>();
+    public DbSet<StaffReminder> StaffReminders => Set<StaffReminder>();
+    public DbSet<HubService> HubServices => Set<HubService>();
+    public DbSet<HubContact> HubContacts => Set<HubContact>();
+    public DbSet<Leave> Leave => Set<Leave>();
+    public DbSet<Attendance> Attendance => Set<Attendance>();
+    public DbSet<PayrollRun> PayrollRuns => Set<PayrollRun>();
+    public DbSet<PayrollLine> PayrollLines => Set<PayrollLine>();
+    public DbSet<StoredFile> Files => Set<StoredFile>();
+
+    protected override void ConfigureConventions(ModelConfigurationBuilder b)
+    {
+        b.Properties<decimal>().HavePrecision(14, 2);
+        b.Properties<decimal?>().HavePrecision(14, 2);
+    }
+
+    protected override void OnModelCreating(ModelBuilder b)
+    {
+        b.Entity<User>().HasIndex(u => u.Email).IsUnique();
+        b.Entity<Membership>().HasIndex(m => new { m.UserId, m.TenantId }).IsUnique();
+        b.Entity<Invitation>().HasIndex(i => i.TokenHash).IsUnique();
+        b.Entity<RefreshToken>().HasIndex(r => r.TokenHash).IsUnique();
+        b.Entity<PasswordReset>().HasIndex(r => r.TokenHash).IsUnique();
+        b.Entity<StoredFile>().HasIndex(f => new { f.TenantId, f.OwnerType, f.OwnerId });
+        b.Entity<NumberSeries>().HasKey(x => new { x.TenantId, x.Series });
+
+        var dictConverter = new ValueConverter<Dictionary<string, string>, string>(
+            v => JsonSerializer.Serialize(v, (JsonSerializerOptions?)null),
+            v => JsonSerializer.Deserialize<Dictionary<string, string>>(v, (JsonSerializerOptions?)null) ?? new Dictionary<string, string>());
+        var dictComparer = new ValueComparer<Dictionary<string, string>>(
+            (a, c) => JsonSerializer.Serialize(a, (JsonSerializerOptions?)null) == JsonSerializer.Serialize(c, (JsonSerializerOptions?)null),
+            v => JsonSerializer.Serialize(v, (JsonSerializerOptions?)null).GetHashCode(),
+            v => new Dictionary<string, string>(v));
+        b.Entity<TenantSettings>(e =>
+        {
+            e.HasKey(x => x.TenantId);
+            e.Property(x => x.Prefixes).HasConversion(dictConverter, dictComparer).HasColumnType("jsonb");
+        });
+
+        b.Entity<Package>().OwnsMany(p => p.Steps, o => o.ToJson());
+        b.Entity<TrackedDocument>().OwnsMany(x => x.Moves, o => o.ToJson());
+        b.Entity<StaffReminder>().OwnsMany(x => x.Replies, o => o.ToJson());
+        b.Entity<AuditLog>().Property(x => x.Changes).HasColumnType("jsonb");
+
+        b.Entity<Invoice>().HasMany(i => i.Lines).WithOne().HasForeignKey(l => l.InvoiceId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<Payment>().HasMany(p => p.Allocations).WithOne().HasForeignKey(a => a.PaymentId).OnDelete(DeleteBehavior.Cascade);
+
+        // useful indexes for the busy tables
+        b.Entity<Record>().HasIndex(r => new { r.TenantId, r.Date });
+        b.Entity<Record>().HasIndex(r => new { r.TenantId, r.CustomerId });
+        b.Entity<Record>().HasIndex(r => new { r.TenantId, r.InvoiceId });
+        b.Entity<Record>().HasIndex(r => new { r.TenantId, r.AgentId });
+        b.Entity<Record>().HasIndex(r => new { r.TenantId, r.CashBookId });
+        b.Entity<Invoice>().HasIndex(i => new { i.TenantId, i.No }).IsUnique();
+        b.Entity<Payment>().HasIndex(p => new { p.TenantId, p.Date });
+        b.Entity<Expense>().HasIndex(e => new { e.TenantId, e.Date });
+        b.Entity<Attendance>().HasIndex(a => new { a.TenantId, a.StaffId, a.Date }).IsUnique();
+        b.Entity<PayrollRun>().HasIndex(r => new { r.TenantId, r.Month }).IsUnique();
+        b.Entity<PayrollLine>().HasIndex(l => new { l.TenantId, l.RunId, l.StaffId }).IsUnique();
+        b.Entity<VatReturn>().HasIndex(v => new { v.TenantId, v.PeriodEnd }).IsUnique();
+
+        // tenant isolation (+ soft delete) on every tenant entity
+        var apply = typeof(AppDbContext).GetMethod(nameof(ApplyTenantFilter), BindingFlags.NonPublic | BindingFlags.Instance)!;
+        foreach (var et in b.Model.GetEntityTypes().Where(t => !t.IsOwned() && typeof(TenantEntity).IsAssignableFrom(t.ClrType)).ToList())
+        {
+            apply.MakeGenericMethod(et.ClrType).Invoke(this, [b]);
+            b.Entity(et.ClrType).HasIndex(nameof(TenantEntity.TenantId));
+        }
+    }
+
+    private void ApplyTenantFilter<T>(ModelBuilder b) where T : TenantEntity
+    {
+        if (typeof(ISoftDelete).IsAssignableFrom(typeof(T)))
+            b.Entity<T>().HasQueryFilter(e => e.TenantId == TenantId && EF.Property<DateTimeOffset?>(e, nameof(ISoftDelete.DeletedAt)) == null);
+        else
+            b.Entity<T>().HasQueryFilter(e => e.TenantId == TenantId);
+    }
+
+    private static readonly HashSet<Type> Audited =
+    [
+        typeof(Record), typeof(Invoice), typeof(InvoiceLine), typeof(Payment), typeof(Expense), typeof(Adjustment),
+        typeof(PayrollLine), typeof(PayrollRun), typeof(ChequeIn), typeof(ChequeOut), typeof(CashBook), typeof(Customer), typeof(Agent),
+    ];
+    // StoredFile is audited by hand in FileEndpoints (logging the bytes would bloat the audit log).
+
+    public override async Task<int> SaveChangesAsync(CancellationToken ct = default)
+    {
+        var audits = new List<AuditLog>();
+        foreach (var entry in ChangeTracker.Entries<TenantEntity>().ToList())
+        {
+            if (entry.State == EntityState.Added && entry.Entity.TenantId == Guid.Empty) entry.Entity.TenantId = TenantId;
+            if (entry.State is EntityState.Modified or EntityState.Deleted && entry.Entity.TenantId != TenantId && !tenant.IsSuperAdmin)
+                throw new InvalidOperationException("Cross-tenant write blocked.");
+            if (!Audited.Contains(entry.Entity.GetType()) || entry.State is EntityState.Unchanged or EntityState.Detached) continue;
+
+            var changes = new Dictionary<string, object?>();
+            foreach (var p in entry.Properties)
+            {
+                if (entry.State == EntityState.Modified && !p.IsModified) continue;
+                changes[p.Metadata.Name] = entry.State switch
+                {
+                    EntityState.Added => p.CurrentValue,
+                    EntityState.Deleted => p.OriginalValue,
+                    _ => new { from = p.OriginalValue, to = p.CurrentValue },
+                };
+            }
+            var isSoftDelete = entry.Entity is ISoftDelete sd && entry.State == EntityState.Modified && sd.DeletedAt != null;
+            audits.Add(new AuditLog
+            {
+                TenantId = entry.Entity.TenantId,
+                UserId = tenant.UserId,
+                Action = isSoftDelete ? "deleted" : entry.State.ToString().ToLowerInvariant(),
+                EntityType = entry.Entity.GetType().Name,
+                EntityId = entry.Entity.Id,
+                Changes = JsonSerializer.Serialize(changes),
+            });
+        }
+        if (audits.Count > 0) AuditLogs.AddRange(audits);
+        return await base.SaveChangesAsync(ct);
+    }
+}

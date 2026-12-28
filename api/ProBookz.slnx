@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/ProBookz.Domain/ProBookz.Domain.csproj" />
+    <Project Path="src/ProBookz.Application/ProBookz.Application.csproj" />
+    <Project Path="src/ProBookz.Infrastructure/ProBookz.Infrastructure.csproj" />
+    <Project Path="src/ProBookz.Api/ProBookz.Api.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/ProBookz.Tests/ProBookz.Tests.csproj" />
+  </Folder>
+</Solution>
