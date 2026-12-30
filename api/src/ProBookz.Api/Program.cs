@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
@@ -7,11 +9,16 @@ using ProBookz.Api.Features;
 using ProBookz.Application;
 using ProBookz.Infrastructure;
 
+// Alert texts and CSV files must look the same on every server, whatever the computer's language is.
+CultureInfo.DefaultThreadCurrentCulture = CultureInfo.DefaultThreadCurrentUICulture = CultureInfo.InvariantCulture;
+
 var builder = WebApplication.CreateBuilder(args);
 var cfg = builder.Configuration;
+if (string.IsNullOrWhiteSpace(cfg.GetConnectionString("Default"))) throw new InvalidOperationException("ConnectionStrings:Default is missing. Set it with user-secrets or an environment variable (README, section 2).");
+if (Encoding.UTF8.GetByteCount(cfg["Jwt:Key"] ?? "") < 32) throw new InvalidOperationException("Jwt:Key is missing or too short. Use at least 64 random characters (README, section 2).");
 
-builder.Services.AddHttpContextAccessor();
-builder.Services.AddScoped<ITenantContext, HttpTenantContext>();
+builder.Services.AddScoped<RequestSession>();
+builder.Services.AddScoped<ITenantContext>(s => s.GetRequiredService<RequestSession>());
 builder.Services.AddDbContext<AppDbContext>(o => o
     .UseNpgsql(cfg.GetConnectionString("Default"))
     .UseSnakeCaseNamingConvention());
@@ -25,6 +32,14 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
 {
     o.MapInboundClaims = false;
     o.TokenValidationParameters = TokenService.ValidationParameters(cfg);
+    o.Events = new JwtBearerEvents
+    {
+        OnChallenge = async ctx =>
+        {
+            ctx.HandleResponse();
+            await SessionMiddleware.Refuse(ctx.HttpContext, 401, "not_signed_in", "Please sign in.");
+        },
+    };
 });
 builder.Services.AddAuthorization();
 builder.Services.AddCors(o => o.AddDefaultPolicy(p => p
@@ -54,16 +69,18 @@ app.UseCors();
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseMiddleware<SessionMiddleware>();
 if (app.Environment.IsDevelopment()) app.MapOpenApi();
 
-app.MapGet("/health", () => Results.Ok(new { ok = true }));
+app.MapHealthEndpoints();
 
 var api = app.MapGroup("/api/v1");
 api.MapAuthEndpoints();
+api.MapPlatformEndpoints(); // super admin only
 
-// everything below needs a signed-in user working in an active business
+// everything below needs a signed-in user who is an active member of the chosen business
 var t = api.MapGroup("").RequireAuthorization().AddEndpointFilter<ActiveTenantFilter>();
-t.MapAdminEndpoints();
+t.MapTeamEndpoints();
 t.MapSettingsEndpoints();
 t.MapListEndpoints();
 t.MapSalesEndpoints();
@@ -73,6 +90,7 @@ t.MapOfficeEndpoints();
 t.MapHrEndpoints();
 t.MapDataEndpoints();
 t.MapFileEndpoints();
+t.MapSearchEndpoints();
 
 if (args.Contains("--migrate"))
 {
@@ -86,6 +104,13 @@ if (saIndex >= 0)
 {
     await SuperAdminSetup.RunAsync(app.Services, args.ElementAtOrDefault(saIndex + 1), args.ElementAtOrDefault(saIndex + 2));
     return;
+}
+
+using (var scope = app.Services.CreateScope())
+{
+    var health = await Health.CheckAsync(scope.ServiceProvider.GetRequiredService<AppDbContext>(), app.Environment, app.Logger);
+    if (health.RowSecurity.StartsWith("bypassed")) app.Logger.LogWarning("The database login is a superuser or has BYPASSRLS, so row-level security is off. Use a normal login (README, section 2).");
+    else if (!health.Ready) app.Logger.LogWarning("Not ready: database {Database}, schema {Schema}", health.Database, health.Schema);
 }
 
 app.Run();

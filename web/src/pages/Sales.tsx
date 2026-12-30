@@ -2,13 +2,14 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { api, download, qs } from "../api";
 import { FINANCE, MANAGERS, act, fmtDate, go, invalidateLookups, lossText, money, nameIn, num, r2, setQuery, todayStr, toastErr, toastOk, useApi, useAuth, useLookups, useRoute, waLink, type Settings } from "../lib";
 import { Badge, Card, ConfirmButton, D, ErrorBox, Loading, Money, Page, RangeFilter, Table, Tabs, sum, useRange } from "../ui";
+import { OFFICE } from "../nav";
 
 // ---------------- types ----------------
 export interface RecordRow {
   id: string; kind: string; txnNo: string; date: string; customerId: string | null; staffId: string | null; application: string; applicationNo: string;
   amount: number; cashBookId: string | null; agentId: string | null; cusDiscount: number; serviceCharge: number; vatAmount: number;
   agentCommission: number; agentFee: number; status: string; rejectReason: string; invoiceId: string | null; workStatus: string | null;
-  completedOn: string | null; dueDate: string | null; expiryDate: string | null; custTotal: number; profit: number; recognizedProfit: number;
+  completedOn: string | null; dueDate: string | null; expiryDate: string | null; custTotal: number; profit: number | null; recognizedProfit: number | null;
   customerCard: boolean; agentCard: boolean;
 }
 interface Line { id?: string; description: string; applicationNo: string; qty: number; govFee: number; serviceFee: number; discount: number; vat?: number; expiryDate: string | null; dueDate: string | null }
@@ -304,7 +305,7 @@ export function InvoiceView({ id }: { id: string }) {
               { h: "Agent", c: (r) => nameIn(lk.agents, r.agentId) || <span className="muted">—</span> },
               { h: "Paid from", c: (r) => nameIn(lk.cashBooks, r.cashBookId) || <span className="muted">—</span> },
               { h: "Status", c: (r) => r.workStatus === "completed" ? <Badge text="Done" tone="green" /> : <Badge text="Pending" tone="amber" /> },
-              ...(can(...FINANCE) ? [{ h: "Profit", r: true, c: (r: RecordRow) => <Money v={r.profit} /> }] : []),
+              ...(can(...FINANCE) ? [{ h: "Profit", r: true, c: (r: RecordRow) => <Money v={r.profit ?? 0} /> }] : []),
             ]} />
           </Card>
         </div>
@@ -315,6 +316,7 @@ export function InvoiceView({ id }: { id: string }) {
 
 // ---------------- quick entry ----------------
 export function QuickEntry() {
+  const { can } = useAuth();
   const lk = useLookups();
   const init = () => ({
     date: todayStr(), customerId: "", newCustomer: "", staffId: "", application: "", applicationNo: "", amount: 0, serviceCharge: lk?.settings.defaultServiceCharge ?? 0,
@@ -396,7 +398,7 @@ export function QuickEntry() {
         <Card>
           <div className="form g4">
             {!pkg && <div><div className="muted small">Customer total</div><div className="stat-value">{money(total)}</div>{book?.isCustomerCard && <div className="small muted">Govt fee paid with customer's card</div>}</div>}
-            {!pkg && <div><div className="muted small">Our profit</div><div className="stat-value">{money(profit)}</div>{loss && <div className="small" style={{ color: "var(--red)" }}>⚠ This job {loss}</div>}</div>}
+            {!pkg && <div>{can(...FINANCE) && <><div className="muted small">Our profit</div><div className="stat-value">{money(profit)}</div></>}{loss && <div className="small" style={{ color: "var(--red)" }}>⚠ This job {loss}</div>}</div>}
             <label>Paid now<input type="number" step="0.01" min="0" value={v.paid} onChange={(e) => set({ paid: num(e.target.value) })} /></label>
             {v.paid > 0 && <label>Paid into<select required value={v.paidInto} onChange={(e) => set({ paidInto: e.target.value })}><option value="">Choose…</option>{lk.cashBooks.filter((c) => c.type === "debit" && !c.isCustomerCard && !c.isServiceAgentCard).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>}
             <div className="wide row"><button className="btn" disabled={busy}>{busy ? "Saving…" : "Save"}</button>{!pkg && <button type="button" className="lnk" onClick={() => set({ paid: total })}>Paid in full</button>}</div>
@@ -459,6 +461,7 @@ export function BulkEntry() {
 export function WorkItems() {
   const lk = useLookups();
   const { query } = useRoute();
+  const { can } = useAuth();
   const show = query.get("show") ?? "pending";
   const q = query.get("q") ?? "";
   const invoice = query.get("invoice");
@@ -468,10 +471,10 @@ export function WorkItems() {
     <Page title="Work items">
       <Tabs value={show} onChange={(v) => setQuery({ show: v })} tabs={[["pending", "Pending"], ["overdue", "Overdue"], ["completed", "Completed"], ["all", "All"]]} />
       <Card>
-        <div className="row filters"><input placeholder="Search service, app. no, customer" defaultValue={q} onKeyDown={(e) => e.key === "Enter" && setQuery({ q: (e.target as HTMLInputElement).value })} /></div>
+        <div className="row filters"><input key={q} placeholder="Search service, app. no, customer" defaultValue={q} onKeyDown={(e) => e.key === "Enter" && setQuery({ q: (e.target as HTMLInputElement).value })} /></div>
         {error && <ErrorBox error={error} />}
         {lk && <Table rows={rows} rowKey={(r) => r.id} cols={[
-          { h: "Invoice", c: (r) => <a href={`#/invoices/${r.invoiceId}`}>{r.txnNo}</a> },
+          { h: "Invoice", c: (r) => can(...OFFICE) ? <a href={`#/invoices/${r.invoiceId}`}>{r.txnNo}</a> : r.txnNo },
           { h: "Date", c: (r) => <D v={r.date} /> },
           { h: "Customer", c: (r) => nameIn(lk.customers, r.customerId) },
           { h: "Service", c: (r) => <>{r.application}{r.applicationNo && <div className="small muted">{r.applicationNo}</div>}</> },
@@ -514,6 +517,8 @@ export function DataPool() {
   const { data, error, reload } = useApi<RecordRow[]>(`/records${qs({ from, to, ...f })}`);
   const [edit, setEdit] = useState<RecordRow | null>(null);
   const mgr = can(...MANAGERS);
+  // the same rule as the server: an approved entry is changed only by a role that can give that approval
+  const mayChange = (r: RecordRow) => !lk?.settings.approvals || (r.status === "cfo_approved" ? can("owner", "cfo") : r.status !== "manager_approved" || mgr);
   const sel = (k: keyof typeof f, label: string, list: { id: string; name: string }[] | undefined) => (
     <select value={f[k] ?? ""} onChange={(e) => setQuery({ [k]: e.target.value })}><option value="">{label}</option>{(list ?? []).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
   );
@@ -544,15 +549,15 @@ export function DataPool() {
           { h: "Govt fee", r: true, c: (r) => <Money v={r.amount} />, total: (rs) => sum(rs, (x) => x.amount) },
           { h: "Service", r: true, c: (r) => <Money v={r.serviceCharge} />, total: (rs) => sum(rs, (x) => x.serviceCharge) },
           { h: "Cust. total", r: true, c: (r) => <Money v={r.custTotal} />, total: (rs) => sum(rs, (x) => x.custTotal) },
-          ...(can(...FINANCE) ? [{ h: "Profit", r: true, c: (r: RecordRow) => <Money v={r.profit} />, total: (rs: RecordRow[]) => sum(rs, (x) => x.profit) }] : []),
+          ...(can(...FINANCE) ? [{ h: "Profit", r: true, c: (r: RecordRow) => <Money v={r.profit ?? 0} />, total: (rs: RecordRow[]) => sum(rs, (x) => x.profit ?? 0) }] : []),
           { h: "Status", c: (r) => <Badge text={r.status === "cfo_approved" ? "Approved" : r.status === "manager_approved" ? "Manager OK" : r.status === "rejected" ? "Rejected" : "Pending"} tone={r.status === "cfo_approved" ? "green" : r.status === "rejected" ? "red" : "amber"} /> },
           { h: "", c: (r) => (
             <span className="row">
-              <button className="lnk" onClick={() => setEdit(r)}>Edit</button>
+              {mayChange(r) && <button className="lnk" onClick={() => setEdit(r)}>Edit</button>}
               {mgr && (r.status === "pending" || r.status === "manager_approved") && <button className="lnk" onClick={() => act(() => api.post(`/records/${r.id}/approve`), "Approved.").then(reload)}>Approve</button>}
-              {mgr && r.status !== "rejected" && <button className="lnk red" onClick={() => { const reason = prompt("Reason for rejecting?") ?? ""; act(() => api.post(`/records/${r.id}/reject`, { reason }), "Rejected.").then(reload); }}>Reject</button>}
+              {mgr && mayChange(r) && r.status !== "rejected" && <button className="lnk red" onClick={() => { const reason = prompt("Reason for rejecting?") ?? ""; act(() => api.post(`/records/${r.id}/reject`, { reason }), "Rejected.").then(reload); }}>Reject</button>}
               {mgr && r.status === "rejected" && <button className="lnk" onClick={() => act(() => api.post(`/records/${r.id}/restore`), "Restored.").then(reload)}>Restore</button>}
-              {mgr && !r.invoiceId && <ConfirmButton label="Delete" confirm="Delete this entry?" onClick={() => act(() => api.del(`/records/${r.id}`), "Deleted.").then(reload)} />}
+              {mgr && mayChange(r) && !r.invoiceId && <ConfirmButton label="Delete" confirm="Delete this entry?" onClick={() => act(() => api.del(`/records/${r.id}`), "Deleted.").then(reload)} />}
             </span>
           ) },
         ]} />}

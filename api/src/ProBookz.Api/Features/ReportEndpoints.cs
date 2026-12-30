@@ -14,9 +14,13 @@ public static class ReportEndpoints
     public sealed record VatReturnInput(DateOnly PeriodStart, DateOnly PeriodEnd, DateOnly? FiledOn, DateOnly? PaidOn, string? Reference, string? Note, Guid? PayFrom);
     public sealed record CommissionPayInput(Guid GroupId, DateOnly From, DateOnly To, Guid PaidFrom, DateOnly Date, decimal Amount);
 
+    /// <summary>Only alerts the user can act on: their role and the plan must include the screen behind the link.</summary>
+    private static IEnumerable<object> VisibleAlerts(Ledger l, ITenantContext tc) =>
+        l.Alerts(tc.UserId).Where(a => a.VisibleTo(tc.Role, tc.Plan)).Select(a => new { a.Level, a.Text, a.Link });
+
     public static void MapReportEndpoints(this RouteGroupBuilder t)
     {
-        var g = t.MapGroup("/reports").RequireModule("reports").WithTags("Reports");
+        var g = t.MapGroup("/reports").RequireModule("reports").RequireRoles(Roles.Office).WithTags("Reports");
 
         // ---------- dashboard ----------
         t.MapGet("/dashboard", async (LedgerLoader loader, ITenantContext tc) =>
@@ -39,22 +43,25 @@ public static class ReportEndpoints
                 sales = R2(l.S.Records.Where(r => r.Date == d && l.Reportable(r)).Sum(l.CustTotal)),
                 profit = R2(l.S.Records.Where(r => r.Date == d && l.Reportable(r)).Sum(Ledger.RecognizedProfit)),
             }).ToList();
-            var managers = Roles.Managers.Contains(tc.Role) || tc.IsSuperAdmin;
+            var managers = Roles.Managers.Contains(tc.Role);
+            var office = Roles.Office.Contains(tc.Role); // PRO gets work, alerts and reminders, no sales or cash figures
             return new
             {
                 today,
-                todaySales = R2(todayRecs.Sum(l.CustTotal)), todayCount = todayRecs.Count,
+                todaySales = office ? R2(todayRecs.Sum(l.CustTotal)) : (decimal?)null, todayCount = office ? todayRecs.Count : (int?)null,
                 todayProfit = managers ? R2(todayRecs.Sum(Ledger.RecognizedProfit)) : (decimal?)null,
-                collectedToday = R2(collectedToday),
+                collectedToday = office ? R2(collectedToday) : (decimal?)null,
                 monthProfit = managers ? monthPl.Profit : (decimal?)null, monthExpenses = managers ? monthPl.ExpenseTotal : (decimal?)null,
                 monthNet = managers ? monthPl.Net : (decimal?)null,
-                receivable = R2(receivable), cash, cards, pendingWork, overdueWork, waitingApproval = waiting, last7,
-                alerts = l.Alerts(),
+                receivable = office ? R2(receivable) : (decimal?)null, cash = office ? cash : [], cards = office && Plans.Includes(tc.Plan, "banking") ? cards : [],
+                pendingWork, overdueWork, waitingApproval = managers ? waiting : 0,
+                last7 = office ? last7.Select(d => new { d.date, d.sales, profit = managers ? d.profit : (decimal?)null }).ToList() : [],
+                alerts = VisibleAlerts(l, tc),
                 reminders = l.S.Reminders.Where(r => !r.Done && r.Date <= today.AddDays(7) && (r.UserId == null || r.UserId == tc.UserId)).OrderBy(r => r.Date).Take(10),
             };
         });
 
-        t.MapGet("/alerts", async (LedgerLoader loader) => (await loader.LoadAsync()).Alerts());
+        t.MapGet("/alerts", async (LedgerLoader loader, ITenantContext tc) => VisibleAlerts(await loader.LoadAsync(), tc));
 
         // ---------- customers ----------
         g.MapGet("/customers", async (LedgerLoader loader) =>
@@ -161,17 +168,17 @@ public static class ReportEndpoints
         });
 
         // ---------- staff ----------
-        g.MapGet("/staff", async (DateOnly? from, DateOnly? to, LedgerLoader loader) =>
+        g.MapGet("/staff", async (DateOnly? from, DateOnly? to, LedgerLoader loader, ITenantContext tc) =>
         {
             var l = await loader.LoadAsync();
             var f = from ?? MonthStart(l.Today); var tt = to ?? l.Today;
-            return l.S.Staff.OrderBy(s => s.Name).Select(s =>
+            return l.S.Staff.Where(s => Roles.Finance.Contains(tc.Role) || s.Id == tc.StaffId).OrderBy(s => s.Name).Select(s =>
             {
                 var recs = l.S.Records.Where(r => r.StaffId == s.Id && r.Date >= f && r.Date <= tt && l.Reportable(r)).ToList();
                 return new
                 {
                     s.Id, s.Name, s.Status, entries = recs.Count, sales = R2(recs.Sum(l.CustTotal)), serviceCharge = R2(recs.Sum(r => r.ServiceCharge)),
-                    profit = R2(recs.Sum(Ledger.RecognizedProfit)), cashHeld = l.StaffBalance(s.Id), advance = Hr.AdvanceOutstanding(s, l.S.Expenses),
+                    profit = Roles.Finance.Contains(tc.Role) ? R2(recs.Sum(Ledger.RecognizedProfit)) : (decimal?)null, cashHeld = l.StaffBalance(s.Id), advance = Hr.AdvanceOutstanding(s, l.S.Expenses),
                 };
             }).ToList();
         });
@@ -233,12 +240,20 @@ public static class ReportEndpoints
         }).RequireRoles(Roles.Finance);
 
         // ---------- expiry ----------
-        g.MapGet("/expiry", async (int? days, LedgerLoader loader) =>
+        t.MapGet("/reports/expiry", async (int? days, LedgerLoader loader, ITenantContext tc) =>
         {
             var l = await loader.LoadAsync();
             var limit = days ?? l.S.Settings.ExpiryWarningDays;
-            return l.ExpiryItems().Where(x => x.Days != null && x.Days <= limit).OrderBy(x => x.Days).ToList();
-        });
+            // each person sees the expiry dates of the records they can open
+            bool may(string group) => group switch
+            {
+                "Staff" => Roles.Managers.Contains(tc.Role),
+                "Company" or "Employee" => Plans.Includes(tc.Plan, "documents"),
+                "Office" => Plans.Includes(tc.Plan, "office") && Roles.Office.Contains(tc.Role),
+                _ => Roles.Office.Contains(tc.Role),
+            };
+            return l.ExpiryItems().Where(x => x.Days != null && x.Days <= limit && may(x.Group)).OrderBy(x => x.Days).ToList();
+        }).RequireModule("reports").WithTags("Reports");
 
         // ---------- partners ----------
         t.MapGet("/reports/partners", async (DateOnly? from, DateOnly? to, LedgerLoader loader) =>
@@ -259,7 +274,7 @@ public static class ReportEndpoints
                     return new { o.Id, o.Name, o.Share, profitShare = share, invested = R2(invested), withdrawn = R2(withdrawn + paidOut), balance = R2(o.OpeningBalance + share + invested - withdrawn - paidOut) };
                 }).ToList(),
             };
-        }).RequireModule("partners").RequireRoles([Roles.Owner, Roles.Cfo]);
+        }).RequireModule("partners").RequireRoles(Roles.Approvers);
 
         // ---------- VAT ----------
         var v = t.MapGroup("/vat").RequireModule("vat").RequireRoles(Roles.Finance).WithTags("VAT");

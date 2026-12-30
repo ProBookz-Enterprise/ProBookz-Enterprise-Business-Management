@@ -24,7 +24,7 @@ public static class MoneyEndpoints
 
     public static void MapMoneyEndpoints(this RouteGroupBuilder t)
     {
-        var g = t.MapGroup("").RequireModule("money").WithTags("Money");
+        var g = t.MapGroup("").RequireModule("money").RequireRoles(Roles.Office).WithTags("Money");
 
         // ---------- payments ----------
         g.MapGet("/payments", async (DateOnly? from, DateOnly? to, string? partyType, Guid? partyId, LedgerLoader loader) =>
@@ -53,7 +53,7 @@ public static class MoneyEndpoints
             var p = await money.AddPaymentAsync(input);
             await db.SaveChangesAsync();
             return Results.Ok(p);
-        }).RequireRoles(Roles.Finance.Append(Roles.Staff).ToArray());
+        }).RequireRoles(Roles.Office);
 
         g.MapPut("/payments/{id:guid}", async (Guid id, PaymentInput input, AppDbContext db, MoneyService money) =>
         {
@@ -84,11 +84,12 @@ public static class MoneyEndpoints
         }).RequireRoles(Roles.Finance);
 
         // ---------- expenses (incl. partner withdrawals & staff advances) ----------
-        g.MapGet("/expenses", async (DateOnly? from, DateOnly? to, string? type, string? category, LedgerLoader loader) =>
+        g.MapGet("/expenses", async (DateOnly? from, DateOnly? to, string? type, string? category, LedgerLoader loader, ITenantContext tc) =>
         {
             var l = await loader.LoadAsync();
             var f = from ?? MonthStart(l.Today); var tt = to ?? l.Today;
-            return l.S.Expenses.Where(e => e.Date >= f && e.Date <= tt && (type == null || e.Type == type) && (category == null || e.Category == category))
+            return l.S.Expenses.Where(e => e.Date >= f && e.Date <= tt && (type == null || e.Type == type) && (category == null || e.Category == category)
+                    && (!IsPay(e) || Roles.Finance.Contains(tc.Role))) // salaries and staff advances are pay data (GAP-016)
                 .OrderByDescending(e => e.Date)
                 .Select(e => new { expense = e, paidFrom = l.PartyName(e.PaidFromType, e.PaidFromId), staff = e.HrStaffId is { } s ? l.PartyName(PartyType.Staff, s) : null })
                 .ToList();
@@ -101,7 +102,7 @@ public static class MoneyEndpoints
             money.AddExpense(e);
             await db.SaveChangesAsync();
             return Results.Ok(e);
-        }).RequireRoles(Roles.Finance.Append(Roles.Staff).ToArray());
+        }).RequireRoles(Roles.Office);
 
         g.MapPut("/expenses/{id:guid}", async (Guid id, Expense body, AppDbContext db, MoneyService money) =>
         {
@@ -137,13 +138,19 @@ public static class MoneyEndpoints
             }).ToList();
         });
 
-        g.MapGet("/cash-books/{id:guid}/statement", async (Guid id, DateOnly? from, DateOnly? to, LedgerLoader loader) =>
+        g.MapGet("/cash-books/{id:guid}/statement", async (Guid id, DateOnly? from, DateOnly? to, LedgerLoader loader, ITenantContext tc) =>
         {
             var l = await loader.LoadAsync();
             var cb = l.S.CashBooks.FirstOrDefault(c => c.Id == id);
             if (cb == null) return Results.NotFound();
             var f = from ?? MonthStart(l.Today); var tt = to ?? l.Today;
             var rows = Movements(l, cb).Where(m => m.Date >= f && m.Date <= tt).OrderBy(m => m.Date).ToList();
+            // the amount stays, so the balance is right; who was paid is for finance only
+            if (!Roles.Finance.Contains(tc.Role))
+            {
+                var pay = l.S.Expenses.Where(IsPay).Select(e => e.Id).ToHashSet();
+                rows = rows.Select(m => m.Id is { } mid && pay.Contains(mid) ? m with { Detail = "Staff payment (details for finance only)", Id = null } : m).ToList();
+            }
             var opening = l.CashBookBalance(id, f.AddDays(-1));
             var liability = CashBookType.IsLiability(cb.Type);
             var running = opening;
@@ -157,7 +164,7 @@ public static class MoneyEndpoints
         });
 
         // ---------- adjustments & reconciliation ----------
-        g.MapGet("/adjustments", async (AppDbContext db) => await db.Adjustments.AsNoTracking().OrderByDescending(a => a.Date).ToListAsync());
+        g.MapGet("/adjustments", async (AppDbContext db) => await db.Adjustments.AsNoTracking().OrderByDescending(a => a.Date).ToListAsync()).RequireRoles(Roles.Finance);
 
         g.MapPost("/adjustments", async (AdjustmentInput a, AppDbContext db, NumberService numbers, MoneyService money) =>
         {
@@ -187,7 +194,7 @@ public static class MoneyEndpoints
             return Results.Ok(a);
         }).RequireRoles([Roles.Owner, Roles.Cfo]);
 
-        g.MapGet("/reconciliations", async (AppDbContext db) => await db.Reconciliations.AsNoTracking().OrderByDescending(r => r.Date).ToListAsync());
+        g.MapGet("/reconciliations", async (AppDbContext db) => await db.Reconciliations.AsNoTracking().OrderByDescending(r => r.Date).ToListAsync()).RequireRoles(Roles.Finance);
 
         g.MapPost("/reconciliations", async (ReconcileInput r, AppDbContext db, LedgerLoader loader, NumberService numbers) =>
         {
@@ -214,7 +221,7 @@ public static class MoneyEndpoints
         }).RequireRoles(Roles.Finance);
 
         // ---------- cards & loans ----------
-        var b = t.MapGroup("").RequireModule("banking").WithTags("Banking");
+        var b = t.MapGroup("").RequireModule("banking").RequireRoles(Roles.Office).WithTags("Banking");
 
         b.MapGet("/cards", async (LedgerLoader loader) =>
         {
@@ -285,7 +292,7 @@ public static class MoneyEndpoints
 
         // ---------- bank statement import & matching ----------
         b.MapGet("/bank-lines", async (Guid cashBookId, AppDbContext db) =>
-            await db.BankLines.AsNoTracking().Where(x => x.CashBookId == cashBookId).OrderByDescending(x => x.Date).ToListAsync());
+            await db.BankLines.AsNoTracking().Where(x => x.CashBookId == cashBookId).OrderByDescending(x => x.Date).ToListAsync()).RequireRoles(Roles.Finance);
 
         b.MapPost("/bank-lines/import", async (BankImportInput input, AppDbContext db, LedgerLoader loader) =>
         {
@@ -345,6 +352,9 @@ public static class MoneyEndpoints
             return Results.NoContent();
         }).RequireRoles(Roles.Finance);
     }
+
+    /// <summary>A salary or an advance to a staff member.</summary>
+    public static bool IsPay(Expense e) => e.PayrollLineId != null || e.HrStaffId != null;
 
     private static async Task ValidateExpense(Expense e, MoneyService money)
     {

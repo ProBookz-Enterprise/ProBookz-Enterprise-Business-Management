@@ -20,6 +20,8 @@ public class User : Entity
     public string Name { get; set; } = "";
     public string PasswordHash { get; set; } = "";
     public bool IsSuperAdmin { get; set; }
+    /// <summary>Goes up when the password changes. Access tokens made before that stop working at once.</summary>
+    public int SessionVersion { get; set; }
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset? LastLoginAt { get; set; }
 }

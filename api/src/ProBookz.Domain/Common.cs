@@ -90,6 +90,10 @@ public static class Roles
     public static readonly string[] All = [Owner, Manager, Cfo, Accountant, Staff, Pro];
     public static readonly string[] Managers = [Owner, Manager, Cfo];
     public static readonly string[] Finance = [Owner, Manager, Cfo, Accountant];
+    /// <summary>Everyone in the office except PRO: sales, customers and money screens.</summary>
+    public static readonly string[] Office = [Owner, Manager, Cfo, Accountant, Staff];
+    /// <summary>Final approval, audit log, backup and partner shares.</summary>
+    public static readonly string[] Approvers = [Owner, Cfo];
 }
 
 public static class Plans
@@ -103,4 +107,6 @@ public static class Plans
         [Basic] = ["core", "sales", "daily", "customers", "money", "reports", "hr", "payroll"],
         [Full] = ["core", "sales", "daily", "customers", "documents", "money", "banking", "reports", "vat", "office", "hr", "payroll", "partners", "hub"],
     };
+
+    public static bool Includes(string plan, string module) => Modules.TryGetValue(plan, out var mods) && mods.Contains(module);
 }

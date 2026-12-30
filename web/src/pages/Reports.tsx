@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api, qs } from "../api";
-import { act, fmtDate, money, setQuery, todayStr, useApi, useLookups, useRoute, waLink, type Settings } from "../lib";
+import { FINANCE, act, fmtDate, money, setQuery, todayStr, useApi, useAuth, useLookups, useRoute, waLink, type Settings } from "../lib";
 import { Badge, Card, D, ErrorBox, Loading, Money, Page, RangeFilter, Stat, Table, sum, useRange } from "../ui";
 
 // ---------------- customers ----------------
@@ -139,9 +139,11 @@ export function AgentStatement({ id }: { id: string }) {
 }
 
 // ---------------- staff ----------------
+type StaffRow = { id: string; name: string; status: string; entries: number; sales: number; serviceCharge: number; profit: number | null; cashHeld: number; advance: number };
 export function StaffReport() {
   const { from, to } = useRange();
-  const { data, error } = useApi<{ id: string; name: string; status: string; entries: number; sales: number; serviceCharge: number; profit: number; cashHeld: number; advance: number }[]>(`/reports/staff${qs({ from, to })}`);
+  const { can } = useAuth();
+  const { data, error } = useApi<StaffRow[]>(`/reports/staff${qs({ from, to })}`);
   return (
     <Page title="Staff performance">
       {error && <ErrorBox error={error} />}
@@ -151,7 +153,7 @@ export function StaffReport() {
           { h: "Staff", c: (r) => <>{r.name}{r.status === "left" && <span className="muted"> (left)</span>}</> }, { h: "Entries", r: true, c: (r) => r.entries },
           { h: "Sales", r: true, c: (r) => <Money v={r.sales} />, total: (rs) => sum(rs, (x) => x.sales) },
           { h: "Service charge", r: true, c: (r) => <Money v={r.serviceCharge} />, total: (rs) => sum(rs, (x) => x.serviceCharge) },
-          { h: "Profit", r: true, c: (r) => <Money v={r.profit} />, total: (rs) => sum(rs, (x) => x.profit) },
+          ...(can(...FINANCE) ? [{ h: "Profit", r: true, c: (r: StaffRow) => <Money v={r.profit ?? 0} />, total: (rs: StaffRow[]) => sum(rs, (x) => x.profit ?? 0) }] : []),
           { h: "Cash held", r: true, c: (r) => <Money v={r.cashHeld} /> }, { h: "Advance due", r: true, c: (r) => <Money v={r.advance} /> },
         ]} />
       </Card>

@@ -1,8 +1,13 @@
-/* Small fetch client: adds the access token, refreshes it once on 401 (refresh token is an httpOnly cookie). */
+/*
+ * Small fetch client: adds the access token, refreshes it once on 401 (refresh token is an httpOnly cookie).
+ * Each browser tab keeps its own business: a refresh names it, and a request made for one business is never repeated in another.
+ */
+import { t } from "./i18n";
 
 const BASE = (import.meta.env.VITE_API_URL ?? "").replace(/\/$/, "") + "/api/v1";
 
 let accessToken: string | null = null;
+let tenantId: string | null = null;
 let refreshing: Promise<boolean> | null = null;
 let onSession: ((s: Session | null) => void) | null = null;
 
@@ -14,50 +19,69 @@ export interface Business {
 export interface Session {
   user: { id: string; email: string; name: string; isSuperAdmin: boolean };
   current: Business | null;
+  /** what the plan includes, from the API */
+  modules: string[];
+  /** why nothing can be added or changed right now (trial ended, suspended, expired), else null */
+  readOnly: string | null;
   businesses: Business[];
 }
 
 export class ApiError extends Error {
-  constructor(message: string, public status: number) { super(message); }
+  constructor(message: string, public status: number, public code?: string) { super(message); }
 }
 
 export function setSessionListener(fn: (s: Session | null) => void) { onSession = fn; }
-export function setToken(t: string | null) { accessToken = t; }
+export function startSession(token: string | null, s: Session | null) {
+  accessToken = token;
+  tenantId = s?.current?.tenantId ?? null;
+  onSession?.(s);
+}
+
+/** Like fetch, but a lost connection gives a message people understand. status 0 = the server was not reached. */
+const send = (path: string, init: RequestInit) => fetch(BASE + path, { credentials: "include", ...init }).catch(() => { throw new ApiError(t("err.network"), 0); });
+/** Two tabs share one refresh cookie that changes every time, so they take turns. */
+const oneTabAtATime = <T,>(fn: () => Promise<T>): Promise<T> => (navigator.locks ? navigator.locks.request("pb-refresh", fn) as Promise<T> : fn());
 
 async function refresh(): Promise<boolean> {
   refreshing ??= (async () => {
     try {
-      const r = await fetch(BASE + "/auth/refresh", { method: "POST", credentials: "include" });
-      if (!r.ok) { accessToken = null; onSession?.(null); return false; }
-      const j = await r.json();
-      accessToken = j.accessToken;
-      onSession?.(j.session);
-      return true;
-    } catch { return false; } finally { setTimeout(() => (refreshing = null), 0); }
+      return await oneTabAtATime(async () => {
+        const r = await send("/auth/refresh", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tenantId }) });
+        if (r.status === 401) { startSession(null, null); return false; }
+        if (!r.ok) throw new ApiError(t("err.status", { status: r.status }), r.status);
+        const j = await r.json();
+        startSession(j.accessToken, j.session);
+        return true;
+      });
+    } finally { setTimeout(() => (refreshing = null), 0); }
   })();
   return refreshing;
 }
 
 export async function request<T = unknown>(method: string, path: string, body?: unknown, retry = true): Promise<T> {
+  const startedIn = tenantId;
   const headers: Record<string, string> = {};
   if (accessToken) headers.Authorization = "Bearer " + accessToken;
   const isJson = body !== undefined && !(body instanceof Blob) && !(body instanceof FormData) && typeof body !== "string";
   if (isJson) headers["Content-Type"] = "application/json";
   else if (typeof body === "string") headers["Content-Type"] = "application/json";
-  const r = await fetch(BASE + path, {
-    method, headers, credentials: "include",
+  const r = await send(path, {
+    method, headers,
     body: body === undefined ? undefined : isJson ? JSON.stringify(body) : (body as BodyInit),
   });
   if (r.status === 401 && retry && !path.startsWith("/auth/login")) {
-    if (await refresh()) return request<T>(method, path, body, false);
-    throw new ApiError("Please sign in again.", 401);
+    if (!(await refresh())) throw new ApiError(t("err.signIn"), 401);
+    if (tenantId !== startedIn) throw new ApiError(t("err.business"), 409);
+    return request<T>(method, path, body, false);
   }
   if (r.status === 204) return undefined as T;
   const type = r.headers.get("content-type") ?? "";
   if (!r.ok) {
-    let msg = `Request failed (${r.status}).`;
-    if (type.includes("json")) { const j = await r.json().catch(() => null); msg = j?.error ?? j?.title ?? msg; }
-    throw new ApiError(msg, r.status);
+    let msg = t("err.status", { status: r.status }), code: string | undefined;
+    if (type.includes("json")) { const j = await r.json().catch(() => null); msg = j?.error ?? j?.title ?? msg; code = j?.code; }
+    // access was removed, or the plan or status changed: get the real session, so the screen shows it
+    if ((code === "no_business" || code === "read_only") && tenantId === startedIn && startedIn) void refresh().catch(() => {});
+    throw new ApiError(msg, r.status, code);
   }
   return (type.includes("json") ? r.json() : r.text()) as Promise<T>;
 }
@@ -75,11 +99,12 @@ export const api = {
 /** Downloads a file (CSV, SIF, JSON backup) with the auth header. */
 export async function download(path: string) {
   const go = async (retry: boolean): Promise<void> => {
-    const r = await fetch(BASE + path, { headers: accessToken ? { Authorization: "Bearer " + accessToken } : {}, credentials: "include" });
-    if (r.status === 401 && retry && (await refresh())) return go(false);
+    const startedIn = tenantId;
+    const r = await send(path, { headers: accessToken ? { Authorization: "Bearer " + accessToken } : {} });
+    if (r.status === 401 && retry && (await refresh()) && tenantId === startedIn) return go(false);
     if (!r.ok) {
       const j = await r.json().catch(() => null);
-      throw new ApiError(j?.error ?? "Download failed.", r.status);
+      throw new ApiError(j?.error ?? t("err.download"), r.status);
     }
     const name = /filename\*?=(?:UTF-8'')?"?([^";]+)/i.exec(r.headers.get("content-disposition") ?? "")?.[1] ?? "download";
     const url = URL.createObjectURL(await r.blob());

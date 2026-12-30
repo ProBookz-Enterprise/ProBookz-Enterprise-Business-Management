@@ -1,10 +1,13 @@
 /* Shared helpers: hash router, data hook, auth context, formatting, toasts. */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { api, setSessionListener, setToken, type Business, type Role, type Session } from "./api";
+import { ApiError, api, setSessionListener, startSession, type Business, type Role, type Session } from "./api";
+import { formatAmount, formatDate, formatDateTime, t } from "./i18n";
+import type { Rule } from "./nav";
+export { FINANCE, MANAGERS } from "./nav";
 
 // ---------------- formatting ----------------
 export const money = (n: number | null | undefined) =>
-  (Number(n) || 0).toLocaleString("en-AE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  formatAmount(Number(n) || 0);
 export const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 /** Warning text when a job loses money (discount bigger than commission + service charge), else "". */
 export const lossText = (serviceCharge: number, discount: number, commission: number, fee: number) => {
@@ -15,16 +18,16 @@ export const lossText = (serviceCharge: number, discount: number, commission: nu
 export const fmtDate = (d: string | null | undefined) => {
   if (!d) return "";
   const [y, m, day] = d.slice(0, 10).split("-").map(Number);
-  return new Date(y, m - 1, day).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+  return formatDate(new Date(y, m - 1, day), { day: "2-digit", month: "short", year: "numeric" });
 };
-export const fmtDT = (d: string | null | undefined) => (d ? new Date(d).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" }) : "");
+export const fmtDT = (d: string | null | undefined) => (d ? formatDateTime(new Date(d)) : "");
 export const todayStr = () => {
   const d = new Date(Date.now() + 4 * 3600_000); // UAE time
   return d.toISOString().slice(0, 10);
 };
 export const monthStart = (d = todayStr()) => d.slice(0, 8) + "01";
 export const thisMonth = () => todayStr().slice(0, 7);
-export const monthLabel = (m: string) => new Date(Number(m.slice(0, 4)), Number(m.slice(5, 7)) - 1, 1).toLocaleDateString("en-GB", { month: "long", year: "numeric" });
+export const monthLabel = (m: string) => formatDate(new Date(Number(m.slice(0, 4)), Number(m.slice(5, 7)) - 1, 1), { month: "long", year: "numeric" });
 export const daysUntil = (d: string | null | undefined) => (d ? Math.round((Date.parse(d.slice(0, 10)) - Date.parse(todayStr())) / 86400000) : null);
 export const num = (v: FormDataEntryValue | string | null | undefined) => { const n = parseFloat(String(v ?? "").replace(/,/g, "")); return Number.isFinite(n) ? n : 0; };
 
@@ -67,7 +70,12 @@ export function Toasts() {
       setTimeout(() => setList((l) => l.filter((x) => x.id !== id)), t.kind === "err" ? 7000 : 3500);
     };
   }, []);
-  return <div className="toasts">{list.map((t) => <div key={t.id} className={"toast " + t.kind} onClick={() => setList((l) => l.filter((x) => x.id !== t.id))}>{t.text}</div>)}</div>;
+  const close = (id: number) => setList((l) => l.filter((x) => x.id !== id));
+  return (
+    <div className="toasts" role="status" aria-live="polite">
+      {list.map((m) => <div key={m.id} className={"toast " + m.kind} onClick={() => close(m.id)}>{m.text}<button aria-label={t("ui.dismiss")} onClick={() => close(m.id)}>✕</button></div>)}
+    </div>
+  );
 }
 
 // ---------------- data hook ----------------
@@ -76,15 +84,18 @@ export function useApi<T>(path: string | null, deps: unknown[] = []) {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(!!path);
   const seq = useRef(0);
+  const shown = useRef<string | null>(null);
   const load = useCallback(async () => {
     if (!path) return;
     const my = ++seq.current;
     setLoading(true);
     try {
       const d = await api.get<T>(path);
-      if (my === seq.current) { setData(d); setError(null); }
+      if (my === seq.current) { shown.current = path; setData(d); setError(null); }
     } catch (e) {
-      if (my === seq.current) setError(e instanceof Error ? e.message : String(e));
+      if (my !== seq.current) return;
+      setError(e instanceof Error ? e.message : String(e));
+      if (shown.current !== path) setData(undefined); // never show the figures of another filter under an error
     } finally {
       if (my === seq.current) setLoading(false);
     }
@@ -103,10 +114,15 @@ export async function act(fn: () => Promise<unknown>, ok?: string) {
 interface AuthCtx {
   session: Session | null;
   ready: boolean;
+  /** the server could not be reached when the page opened */
+  offline: boolean;
+  retry: () => void;
   biz: Business | null;
   role: Role | null;
   has: (module: string) => boolean;
   can: (...roles: Role[]) => boolean;
+  /** plan and role both fit */
+  allows: (rule: Rule) => boolean;
   signIn: (accessToken: string, s: Session) => void;
   signOut: () => Promise<void>;
   switchTo: (tenantId: string) => Promise<void>;
@@ -123,35 +139,37 @@ export function waLink(phone: string | null | undefined, text: string) {
   return `https://wa.me/${d}?text=${encodeURIComponent(text)}`;
 }
 
-export const PLAN_MODULES: Record<string, string[]> = {
-  basic: ["core", "sales", "daily", "customers", "money", "reports", "hr", "payroll"],
-  full: ["core", "sales", "daily", "customers", "documents", "money", "banking", "reports", "vat", "office", "hr", "payroll", "partners", "hub"],
-};
-export const MANAGERS: Role[] = ["owner", "manager", "cfo"];
-export const FINANCE: Role[] = ["owner", "manager", "cfo", "accountant"];
-
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [ready, setReady] = useState(false);
-  useEffect(() => {
-    setSessionListener(setSession);
-    api.refresh().finally(() => setReady(true));
+  const [offline, setOffline] = useState(false);
+  const retry = useCallback(() => {
+    setOffline(false); setReady(false);
+    api.refresh().catch(() => setOffline(true)).finally(() => setReady(true));
   }, []);
+  useEffect(() => { setSessionListener(setSession); retry(); }, [retry]);
   const value = useMemo<AuthCtx>(() => {
     const biz = session?.current ?? null;
-    const sa = !!session?.user.isSuperAdmin;
+    // no shortcut for the super admin: inside a business their membership role counts, as in the API
+    const has = (m: string) => !!biz && !!session?.modules.includes(m);
+    const can = (...roles: Role[]) => !!biz && roles.includes(biz.role);
     return {
-      session, ready, biz, role: biz?.role ?? null,
-      has: (m) => sa || (!!biz && (PLAN_MODULES[biz.plan] ?? []).includes(m)),
-      can: (...roles) => sa || (!!biz && roles.includes(biz.role)),
-      signIn: (t, s) => { setToken(t); setSession(s); },
-      signOut: async () => { await api.post("/auth/logout").catch(() => {}); setToken(null); setSession(null); go("/"); },
+      session, ready, offline, retry, biz, role: biz?.role ?? null, has, can,
+      allows: (r) => !!biz && (!r.module || has(r.module)) && (!r.roles || can(...r.roles)),
+      signIn: startSession,
+      signOut: async () => {
+        try { await api.post("/auth/logout"); } catch (e) { if (e instanceof ApiError && e.status === 0) { toastErr(e); return; } } // not signed out on the server: say so
+        startSession(null, null); go("/");
+      },
       switchTo: async (tenantId) => {
-        const r = await api.post<{ accessToken: string; session: Session }>("/auth/switch", { tenantId });
-        setToken(r.accessToken); setSession(r.session); go("/");
+        try {
+          const r = await api.post<{ accessToken: string; session: Session }>("/auth/switch", { tenantId });
+          go("/"); startSession(r.accessToken, r.session);
+          toastOk(t("app.switched", { business: r.session.current?.name ?? "" }));
+        } catch (e) { toastErr(e); }
       },
     };
-  }, [session, ready]);
+  }, [session, ready, offline, retry]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
@@ -177,8 +195,9 @@ export interface Settings {
   hrMaxOnLeave: number; hrRounding: number; hrOvertimeRate: number; hrWorkHoursPerDay: number;
 }
 let lookupCache: { key: string; data: Lookups } | null = null;
+let lookupFailed = false;
 const lookupSubs = new Set<() => void>();
-export const invalidateLookups = () => { lookupCache = null; lookupSubs.forEach((f) => f()); };
+export const invalidateLookups = () => { lookupCache = null; lookupFailed = false; lookupSubs.forEach((f) => f()); };
 export function useLookups() {
   const { biz } = useAuth();
   const key = biz?.tenantId ?? "";
@@ -189,9 +208,11 @@ export function useLookups() {
     return () => { lookupSubs.delete(f); };
   }, []);
   useEffect(() => {
-    if (!key || lookupCache?.key === key) return;
-    api.get<Lookups>("/lookups").then((d) => { lookupCache = { key, data: d }; lookupSubs.forEach((f) => f()); }).catch(toastErr);
-  }, [key, lookupCache]);
+    if (!key || lookupCache?.key === key || lookupFailed) return;
+    api.get<Lookups>("/lookups").then((d) => { lookupCache = { key, data: d }; lookupFailed = false; }).catch(() => { lookupFailed = true; }).finally(() => lookupSubs.forEach((f) => f()));
+  }, [key, lookupCache, lookupFailed]);
   return lookupCache?.key === key ? lookupCache.data : null;
 }
+/** True when the lists could not be loaded; the shell then offers "Try again" instead of an endless "Loading…". */
+export function useLookupsFailed() { useLookups(); return lookupFailed; }
 export const nameIn = (list: { id: string; name: string }[] | undefined, id: string | null | undefined) => list?.find((x) => x.id === id)?.name ?? "";

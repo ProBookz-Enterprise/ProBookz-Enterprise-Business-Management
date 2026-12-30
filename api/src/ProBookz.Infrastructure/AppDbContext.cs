@@ -12,8 +12,36 @@ namespace ProBookz.Infrastructure;
 public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext tenant) : DbContext(options)
 {
     /// <summary>Used by the global query filters; every query is limited to this tenant.</summary>
-    public Guid TenantId => tenant.TenantId;
+    public Guid TenantId => _actingTenant ?? tenant.TenantId;
+    /// <summary>True only for the super admin's business list, which counts entries per business (PostgreSQL policy platform_read).</summary>
+    public bool PlatformRead { get; private set; }
+    private Guid? _actingTenant;
     public ITenantContext Tenant => tenant;
+
+    /// <summary>
+    /// Works in another business for the rest of this request: sign-up (the business is new), joining by invitation, and
+    /// super admin changes that must be written to that business's audit log.
+    /// </summary>
+    public async Task ActAsTenantAsync(Guid tenantId, CancellationToken ct = default)
+    {
+        _actingTenant = tenantId;
+        await RefreshSessionAsync(ct);
+    }
+
+    /// <summary>Call only after the super admin check. Opens read access to entry counts of all businesses, nothing else.</summary>
+    public async Task AllowPlatformReadAsync(CancellationToken ct = default)
+    {
+        PlatformRead = true;
+        await RefreshSessionAsync(ct);
+    }
+
+    private async Task RefreshSessionAsync(CancellationToken ct)
+    {
+        var conn = Database.GetDbConnection();
+        if (conn.State == System.Data.ConnectionState.Open) await TenantSessionInterceptor.ApplyAsync(conn, this, ct);
+    }
+
+    protected override void OnConfiguring(DbContextOptionsBuilder b) => b.AddInterceptors(TenantSessionInterceptor.Instance);
 
     // platform (not tenant-filtered)
     public DbSet<Tenant> Tenants => Set<Tenant>();
@@ -142,15 +170,30 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
         typeof(PayrollLine), typeof(PayrollRun), typeof(ChequeIn), typeof(ChequeOut), typeof(CashBook), typeof(Customer), typeof(Agent),
     ];
     // StoredFile is audited by hand in FileEndpoints (logging the bytes would bloat the audit log).
+    // Users, memberships, invitations and plans are audited by hand with AddAudit.
+
+    /// <summary>Adds an audit row for a change that is not a business record (roles, invitations, plan, password links).</summary>
+    public void AddAudit(string action, string entityType, Guid entityId, object changes, Guid? userId = null) => AuditLogs.Add(new AuditLog
+    {
+        TenantId = TenantId, UserId = userId ?? tenant.UserId, Action = action, EntityType = entityType, EntityId = entityId, Changes = JsonSerializer.Serialize(changes),
+    });
+
+    /// <summary>Only the backup import turns this off: it gives every id a new value, so no id can point to another business.</summary>
+    public bool CheckReferences { get; set; } = true;
 
     public override async Task<int> SaveChangesAsync(CancellationToken ct = default)
     {
         var audits = new List<AuditLog>();
-        foreach (var entry in ChangeTracker.Entries<TenantEntity>().ToList())
+        var entries = ChangeTracker.Entries<TenantEntity>().ToList();
+        foreach (var entry in entries)
         {
             if (entry.State == EntityState.Added && entry.Entity.TenantId == Guid.Empty) entry.Entity.TenantId = TenantId;
-            if (entry.State is EntityState.Modified or EntityState.Deleted && entry.Entity.TenantId != TenantId && !tenant.IsSuperAdmin)
+            if (entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted && (entry.Entity.TenantId != TenantId || TenantId == Guid.Empty))
                 throw new InvalidOperationException("Cross-tenant write blocked.");
+        }
+        if (CheckReferences) await ReferenceGuard.CheckAsync(this, entries, ct);
+        foreach (var entry in entries)
+        {
             if (!Audited.Contains(entry.Entity.GetType()) || entry.State is EntityState.Unchanged or EntityState.Detached) continue;
 
             var changes = new Dictionary<string, object?>();

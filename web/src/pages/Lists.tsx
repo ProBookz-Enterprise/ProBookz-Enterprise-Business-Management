@@ -1,7 +1,7 @@
 /* Generic add / edit / delete screens for the simple tables, driven by field specs. */
 import { useState, type ReactNode } from "react";
 import { api } from "../api";
-import { MANAGERS, act, fmtDate, go, invalidateLookups, money, nameIn, todayStr, useApi, useAuth, useLookups, type Lookups } from "../lib";
+import { MANAGERS, act, fmtDate, go, invalidateLookups, money, nameIn, todayStr, useApi, useAuth, useLookups, useRoute, type Lookups } from "../lib";
 import { Badge, Card, ConfirmButton, ErrorBox, Loading, Money, Page, RecordForm, Table, kv, opts, type Col, type FieldSpec } from "../ui";
 import { Scans, type ScanOwner } from "../files";
 
@@ -152,8 +152,9 @@ export function ListPage({ kind }: { kind: string }) {
   const spec = SPECS[kind];
   const lk = useLookups();
   const { can } = useAuth();
+  const { query } = useRoute();
   const { data, error, reload } = useApi<Row[]>(spec ? spec.api : null, [kind]);
-  const [editing, setEditing] = useState<Row | "new" | null>(null);
+  const [editing, setEditing] = useState<Row | "new" | null>(query.get("new") && (!spec?.canWrite || spec.canWrite(can)) ? "new" : null);
   const [q, setQ] = useState("");
   const [scanFor, setScanFor] = useState<string | null>(null);
   if (!spec) return <Page title="Not found"><p>Unknown list.</p></Page>;

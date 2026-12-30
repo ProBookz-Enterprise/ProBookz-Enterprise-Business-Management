@@ -1,6 +1,8 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api, type Session } from "../api";
+import { t } from "../i18n";
 import { go, toastErr, useAuth } from "../lib";
+import type { Key } from "../locales/en";
 
 type AuthResult = { accessToken: string; session: Session };
 
@@ -17,12 +19,12 @@ export function Login() {
   return (
     <div className="auth">
       <form className="card form g1" onSubmit={submit}>
-        <div><h1>ProBookz</h1><p className="muted">Sign in to your business</p></div>
-        <label>Email<input type="email" required autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} /></label>
-        <label>Password<input type="password" required autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} /></label>
-        <button className="btn" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
-        <p className="muted small">Forgot your password? Ask your business owner for a reset link, or contact ProBookz support.</p>
-        <p className="muted small">New business? <a href="#/register">Start a free trial</a></p>
+        <div><h1>{t("app.name")}</h1><p className="muted">{t("auth.signInTo")}</p></div>
+        <label>{t("auth.email")}<input type="email" required autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} /></label>
+        <label>{t("auth.password")}<input type="password" required autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} /></label>
+        <button className="btn" disabled={busy}>{busy ? t("auth.signingIn") : t("auth.signIn")}</button>
+        <p className="muted small">{t("auth.forgot")}</p>
+        <p className="muted small">{t("auth.newBusiness")} <a href="#/register">{t("auth.startTrial")}</a></p>
       </form>
     </div>
   );
@@ -41,13 +43,13 @@ export function Register() {
   return (
     <div className="auth">
       <form className="card form g1" onSubmit={submit}>
-        <div><h1>Start your free trial</h1><p className="muted">ProBookz for typing centres and business service offices.</p></div>
-        <label>Business name<input required value={v.businessName} onChange={set("businessName")} /></label>
-        <label>Your name<input required value={v.name} onChange={set("name")} /></label>
-        <label>Email<input type="email" required autoComplete="username" value={v.email} onChange={set("email")} /></label>
-        <label>Password (8+ characters)<input type="password" required minLength={8} autoComplete="new-password" value={v.password} onChange={set("password")} /></label>
-        <button className="btn" disabled={busy}>{busy ? "Creating…" : "Create my business"}</button>
-        <p className="muted small">Already have an account? <a href="#/">Sign in</a></p>
+        <div><h1>{t("auth.trialTitle")}</h1><p className="muted">{t("auth.trialHelp")}</p></div>
+        <label>{t("auth.businessName")}<input required value={v.businessName} onChange={set("businessName")} /></label>
+        <label>{t("auth.yourName")}<input required value={v.name} onChange={set("name")} /></label>
+        <label>{t("auth.email")}<input type="email" required autoComplete="username" value={v.email} onChange={set("email")} /></label>
+        <label>{t("auth.password8")}<input type="password" required minLength={8} autoComplete="new-password" value={v.password} onChange={set("password")} /></label>
+        <button className="btn" disabled={busy}>{busy ? t("auth.creating") : t("auth.create")}</button>
+        <p className="muted small">{t("auth.haveAccount")} <a href="#/">{t("auth.signIn")}</a></p>
       </form>
     </div>
   );
@@ -68,14 +70,14 @@ export function AcceptInvite({ token }: { token: string }) {
   return (
     <div className="auth">
       <form className="card form g1" onSubmit={submit}>
-        <h1>Join ProBookz</h1>
-        {error && <div className="err-box">{error}</div>}
+        <h1>{t("auth.join")}</h1>
+        {error && <div className="err-box" role="alert">{error}</div>}
         {info && <>
-          <p>You were invited to <b>{info.business}</b> as <b>{info.role}</b> ({info.email}).</p>
-          {!info.hasAccount && <label>Your name<input required value={name} onChange={(e) => setName(e.target.value)} /></label>}
-          <label>{info.hasAccount ? "Your ProBookz password" : "Choose a password (8+ characters)"}
+          <p>{t("auth.invited", { business: info.business, role: t(`role.${info.role}` as Key), email: info.email })}</p>
+          {!info.hasAccount && <label>{t("auth.yourName")}<input required value={name} onChange={(e) => setName(e.target.value)} /></label>}
+          <label>{info.hasAccount ? t("auth.existingPassword") : t("auth.choosePassword")}
             <input type="password" required minLength={info.hasAccount ? 1 : 8} value={password} onChange={(e) => setPassword(e.target.value)} /></label>
-          <button className="btn">Join {info.business}</button>
+          <button className="btn">{t("auth.joinBusiness", { business: info.business })}</button>
         </>}
       </form>
     </div>
@@ -92,7 +94,7 @@ export function ResetPassword({ token }: { token: string }) {
   useEffect(() => { api.get<{ email: string; name: string }>(`/auth/reset/${encodeURIComponent(token)}`).then(setInfo).catch((e) => setError(e.message)); }, [token]);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (password !== again) { toastErr(new Error("The two passwords are not the same.")); return; }
+    if (password !== again) { toastErr(new Error(t("auth.notSame"))); return; }
     setBusy(true);
     try { const r = await api.post<AuthResult>("/auth/reset", { token, password }); signIn(r.accessToken, r.session); go("/"); }
     catch (err) { toastErr(err); } finally { setBusy(false); }
@@ -100,13 +102,13 @@ export function ResetPassword({ token }: { token: string }) {
   return (
     <div className="auth">
       <form className="card form g1" onSubmit={submit}>
-        <h1>Set a new password</h1>
-        {error && <><div className="err-box">{error}</div><a href="#/">Back to sign in</a></>}
+        <h1>{t("auth.newPasswordTitle")}</h1>
+        {error && <><div className="err-box" role="alert">{error}</div><a href="#/">{t("auth.backToSignIn")}</a></>}
         {info && <>
-          <p>For <b>{info.name}</b> ({info.email})</p>
-          <label>New password (8+ characters)<input type="password" required minLength={8} autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} /></label>
-          <label>Type it again<input type="password" required minLength={8} autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} /></label>
-          <button className="btn" disabled={busy}>{busy ? "Saving…" : "Save and sign in"}</button>
+          <p>{t("auth.for", { name: info.name, email: info.email })}</p>
+          <label>{t("auth.newPassword")}<input type="password" required minLength={8} autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} /></label>
+          <label>{t("auth.again")}<input type="password" required minLength={8} autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} /></label>
+          <button className="btn" disabled={busy}>{busy ? t("ui.saving") : t("auth.saveSignIn")}</button>
         </>}
       </form>
     </div>

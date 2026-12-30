@@ -1,0 +1,16 @@
+# build output
+bin/
+obj/
+*.tsbuildinfo
+node_modules/
+dist/
+# local settings and secrets
+.env
+.env.*
+!.env.example
+appsettings.Local.json
+# editors and tools
+.vs/
+.idea/
+*.user
+repomix-output.*

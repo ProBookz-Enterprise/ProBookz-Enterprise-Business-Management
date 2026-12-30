@@ -8,7 +8,11 @@ public sealed record LoanHistoryRow(DateOnly Date, string Kind, decimal Amount, 
 public sealed record LoanViewModel(CashBook CashBook, LoanDetail? Detail, decimal Owed, decimal Repaid, decimal Received, decimal InterestPaid, bool PaidThisMonth, DateOnly? NextDue, int? DaysToDue, string Status, int? Remaining, List<LoanHistoryRow> History);
 public sealed record LoanScheduleRow(DateOnly Date, decimal Payment, decimal Interest, decimal Principal, decimal Balance);
 public sealed record CardStatusModel(CashBook CashBook, decimal Owed, decimal Limit, decimal Available, decimal UsedPercent, CardStatement? Statement, string State, decimal Due, DateOnly? DueDate, bool Alert);
-public sealed record Alert(string Level, string Text, string Link);
+/// <summary>A dashboard alert. <paramref name="Module"/> and <paramref name="Roles"/> say who may see it; the link always opens an existing screen.</summary>
+public sealed record Alert(string Level, string Text, string Link, string Module, string[] Roles)
+{
+    public bool VisibleTo(string role, string plan) => Roles.Contains(role) && Plans.Includes(plan, Module);
+}
 public sealed record ExpiryItem(string Group, string Owner, string Link, string Document, string Number, DateOnly? Expiry, string Phone, int? Days);
 
 public sealed partial class Ledger
@@ -96,12 +100,12 @@ public sealed partial class Ledger
             if (d.OwnerType == "company" && companies.TryGetValue(d.OwnerId, out var c))
             {
                 var phone = c.CustomerId is { } cid && _cust.TryGetValue(cid, out var cu) ? cu.Phone : "";
-                items.Add(make("Company", c.Name, $"/companies/{c.Id}", name, d.DocNumber, d.ExpiryDate, phone));
+                items.Add(make("Company", c.Name, $"/companies?id={c.Id}", name, d.DocNumber, d.ExpiryDate, phone));
             }
             else if (d.OwnerType == "employee" && S.CompanyEmployees.FirstOrDefault(e => e.Id == d.OwnerId) is { } emp)
             {
                 var co = companies.GetValueOrDefault(emp.CompanyId)?.Name ?? "";
-                items.Add(make("Employee", $"{emp.Name} ({co})", $"/employees/{emp.Id}", name, d.DocNumber, d.ExpiryDate, emp.Phone));
+                items.Add(make("Employee", $"{emp.Name} ({co})", $"/employees?id={emp.Id}", name, d.DocNumber, d.ExpiryDate, emp.Phone));
             }
         }
         var lines = S.InvoiceLines.Where(l => l.ExpiryDate != null).ToLookup(l => l.InvoiceId);
@@ -113,7 +117,7 @@ public sealed partial class Ledger
             }
         foreach (var s in S.Staff.Where(s => s.Status != "left"))
             foreach (var (label, date) in StaffDocs(s))
-                items.Add(make("Staff", s.Name, $"/hr/staff/{s.Id}", label, "", date, s.Phone));
+                items.Add(make("Staff", s.Name, "/hr", label, "", date, s.Phone));
         foreach (var d in S.OfficeDocuments.Where(d => !d.Archived && d.ExpiryDate != null))
             items.Add(make("Office", S.Settings.BusinessName, "/office", d.DocType, d.Number, d.ExpiryDate, ""));
         return items.OrderBy(i => i.Expiry ?? DateOnly.MaxValue).ToList();
@@ -128,7 +132,8 @@ public sealed partial class Ledger
         if (s.InsuranceExpiry is { } e) yield return ("Insurance", e);
     }
 
-    public List<Alert> Alerts()
+    /// <param name="userId">Whose reminders to include (plus those for everyone).</param>
+    public List<Alert> Alerts(Guid? userId = null)
     {
         var t = Today;
         var outList = new List<Alert>();
@@ -136,22 +141,22 @@ public sealed partial class Ledger
         foreach (var cb in S.CashBooks.Where(c => c.Type == CashBookType.Credit))
         {
             var s = CardStatus(cb);
-            if (s.State == "overdue") outList.Add(new("neg", $"Card {cb.Name}: {s.Due:N2} overdue since {s.DueDate:dd/MM/yyyy}", "/credit-cards"));
-            else if (s.State == "due_soon") outList.Add(new("warn", $"Card {cb.Name}: {s.Due:N2} due {s.DueDate:dd/MM/yyyy}", "/credit-cards"));
-            if (s.Alert) outList.Add(new("warn", $"Card {cb.Name} is {Math.Round(s.UsedPercent)}% used", "/credit-cards"));
+            if (s.State == "overdue") outList.Add(new("neg", $"Card {cb.Name}: {s.Due:N2} overdue since {s.DueDate:dd/MM/yyyy}", "/cards", "banking", Roles.Office));
+            else if (s.State == "due_soon") outList.Add(new("warn", $"Card {cb.Name}: {s.Due:N2} due {s.DueDate:dd/MM/yyyy}", "/cards", "banking", Roles.Office));
+            if (s.Alert) outList.Add(new("warn", $"Card {cb.Name} is {Math.Round(s.UsedPercent)}% used", "/cards", "banking", Roles.Office));
         }
         // Warnings (19 Dec 2026): a bank below zero, a card with no limit / minus owed / over limit, jobs that lose money.
         foreach (var cb in S.CashBooks.Where(c => c.Type == CashBookType.Debit && !c.IsCustomerCard && !c.IsServiceAgentCard))
         {
             var b = CashBookBalance(cb.Id);
-            if (b < -0.005m) outList.Add(new("neg", $"{cb.Name} is below zero ({b:N2}) — money coming in or the opening balance is missing", $"/cash-books/{cb.Id}"));
+            if (b < -0.005m) outList.Add(new("neg", $"{cb.Name} is below zero ({b:N2}) — money coming in or the opening balance is missing", $"/cash-books/{cb.Id}", "money", Roles.Office));
         }
         foreach (var cb in S.CashBooks.Where(c => c.Type == CashBookType.Credit && !c.IsCustomerCard && !c.IsServiceAgentCard))
         {
             var owed = CashBookBalance(cb.Id);
-            if (owed < -0.005m) outList.Add(new("neg", $"Card {cb.Name} shows minus {-owed:N2} owed — the opening balance or limit is probably missing", "/credit-cards"));
-            else if (cb.CreditLimit <= 0 && owed > 0.005m) outList.Add(new("warn", $"Card {cb.Name}: no credit limit set ({owed:N2} used)", "/credit-cards"));
-            else if (cb.CreditLimit > 0 && owed > cb.CreditLimit + 0.005m) outList.Add(new("neg", $"Card {cb.Name} is over its limit ({owed:N2} of {cb.CreditLimit:N2}) — a card payment may be missing", "/credit-cards"));
+            if (owed < -0.005m) outList.Add(new("neg", $"Card {cb.Name} shows minus {-owed:N2} owed — the opening balance or limit is probably missing", "/cards", "banking", Roles.Office));
+            else if (cb.CreditLimit <= 0 && owed > 0.005m) outList.Add(new("warn", $"Card {cb.Name}: no credit limit set ({owed:N2} used)", "/cards", "banking", Roles.Office));
+            else if (cb.CreditLimit > 0 && owed > cb.CreditLimit + 0.005m) outList.Add(new("neg", $"Card {cb.Name} is over its limit ({owed:N2} of {cb.CreditLimit:N2}) — a card payment may be missing", "/cards", "banking", Roles.Office));
         }
         {
             var since = t.AddDays(-30);
@@ -159,56 +164,56 @@ public sealed partial class Ledger
             if (lossJobs.Count > 0)
             {
                 var noComm = lossJobs.Count(r => r.AgentCommission == 0 && r.CusDiscount > 0);
-                outList.Add(new("warn", $"{lossJobs.Count} job(s) lost money in the last 30 days (total {-lossJobs.Sum(Profit):N2}){(noComm > 0 ? $" — {noComm} have commission 0, check if it was forgotten" : "")}", "/data-pool"));
+                outList.Add(new("warn", $"{lossJobs.Count} job(s) lost money in the last 30 days (total {-lossJobs.Sum(Profit):N2}){(noComm > 0 ? $" — {noComm} have commission 0, check if it was forgotten" : "")}", "/data-pool", "daily", Roles.Finance));
             }
         }
         foreach (var cb in S.CashBooks.Where(c => c.Type == CashBookType.Loan))
         {
             var v = LoanView(cb);
-            if (v.Status == "overdue") outList.Add(new("neg", $"Loan {cb.Name}: instalment overdue ({v.NextDue:dd/MM/yyyy})", "/loans"));
-            else if (v.Status == "due") outList.Add(new("warn", $"Loan {cb.Name}: instalment due {v.NextDue:dd/MM/yyyy}", "/loans"));
+            if (v.Status == "overdue") outList.Add(new("neg", $"Loan {cb.Name}: instalment overdue ({v.NextDue:dd/MM/yyyy})", "/loans", "banking", Roles.Office));
+            else if (v.Status == "due") outList.Add(new("warn", $"Loan {cb.Name}: instalment due {v.NextDue:dd/MM/yyyy}", "/loans", "banking", Roles.Office));
         }
         foreach (var c in S.ChequesIn.Where(c => c.Status == "in_hand" && c.ChequeDate <= t))
-            outList.Add(new("warn", $"Cheque {c.ChequeNo} from {PartyName(PartyType.Customer, c.CustomerId)} ({c.Amount:N2}) can be deposited", "/cheques"));
+            outList.Add(new("warn", $"Cheque {c.ChequeNo} from {PartyName(PartyType.Customer, c.CustomerId)} ({c.Amount:N2}) can be deposited", "/office?tab=chqin", "office", Roles.Office));
         foreach (var c in S.ChequesOut.Where(c => c.Status == "issued" && c.ChequeDate <= t.AddDays(3)))
         {
             var bal = CashBookBalance(c.CashBookId);
-            outList.Add(new(bal < c.Amount ? "neg" : "warn", $"Issued cheque {c.ChequeNo} to {c.Payee} ({c.Amount:N2}) dated {c.ChequeDate:dd/MM/yyyy}" + (bal < c.Amount ? $" — {PartyName(PartyType.CashBook, c.CashBookId)} has only {bal:N2}" : ""), "/cheques"));
+            outList.Add(new(bal < c.Amount ? "neg" : "warn", $"Issued cheque {c.ChequeNo} to {c.Payee} ({c.Amount:N2}) dated {c.ChequeDate:dd/MM/yyyy}" + (bal < c.Amount ? $" — {PartyName(PartyType.CashBook, c.CashBookId)} has only {bal:N2}" : ""), "/office?tab=chqout", "office", Roles.Office));
         }
         foreach (var d in S.OfficeDocuments.Where(d => !d.Archived && d.ExpiryDate != null))
         {
             var k = DaysBetween(t, d.ExpiryDate!.Value);
-            if (k <= (d.RemindDays > 0 ? d.RemindDays : 30)) outList.Add(new(k < 0 ? "neg" : "warn", $"{d.DocType} {(k < 0 ? "expired" : "expires")} {d.ExpiryDate:dd/MM/yyyy}", "/office"));
+            if (k <= (d.RemindDays > 0 ? d.RemindDays : 30)) outList.Add(new(k < 0 ? "neg" : "warn", $"{d.DocType} {(k < 0 ? "expired" : "expires")} {d.ExpiryDate:dd/MM/yyyy}", "/office?tab=docs", "office", Roles.Office));
         }
         foreach (var r in S.Rents.Where(r => !r.Archived))
         {
             var k = DaysBetween(t, r.EndDate);
-            if (k <= (r.RemindDays > 0 ? r.RemindDays : 60)) outList.Add(new(k < 0 ? "neg" : "warn", $"Rent contract {r.Property} ends {r.EndDate:dd/MM/yyyy}", "/office?tab=rents"));
+            if (k <= (r.RemindDays > 0 ? r.RemindDays : 60)) outList.Add(new(k < 0 ? "neg" : "warn", $"Rent contract {r.Property} ends {r.EndDate:dd/MM/yyyy}", "/office?tab=rent", "office", Roles.Office));
         }
         foreach (var b in S.Bills.Where(b => !b.Archived))
         {
             var k = DaysBetween(t, b.NextDue);
-            if (k <= (b.RemindDays > 0 ? b.RemindDays : 3)) outList.Add(new(k < 0 ? "neg" : "warn", $"Bill {b.Name}: {b.Amount:N2} due {b.NextDue:dd/MM/yyyy}", "/office?tab=bills"));
+            if (k <= (b.RemindDays > 0 ? b.RemindDays : 3)) outList.Add(new(k < 0 ? "neg" : "warn", $"Bill {b.Name}: {b.Amount:N2} due {b.NextDue:dd/MM/yyyy}", "/office?tab=bills", "office", Roles.Office));
         }
         var p = VatPeriodOf(MonthStart(t).AddDays(-1), S.Settings.VatQuarterEndMonth is >= 1 and <= 12 ? S.Settings.VatQuarterEndMonth : 3);
         if (S.Settings.Trn != "" && !S.VatReturns.Any(v => v.PeriodEnd == p.End && v.FiledOn != null) && t > p.End && DaysBetween(t, p.Due) <= 20)
-            outList.Add(new(DaysBetween(t, p.Due) < 0 ? "neg" : "warn", $"VAT return {p.Label} due {p.Due:dd/MM/yyyy}", "/vat"));
+            outList.Add(new(DaysBetween(t, p.Due) < 0 ? "neg" : "warn", $"VAT return {p.Label} due {p.Due:dd/MM/yyyy}", "/vat", "vat", Roles.Finance));
         var overdueWork = S.Records.Count(r => r.InvoiceId != null && r.WorkStatus != WorkStatus.Completed && r.DueDate < t && Counted(r));
-        if (overdueWork > 0) outList.Add(new("neg", $"{overdueWork} work item(s) past their deadline", "/work-items"));
+        if (overdueWork > 0) outList.Add(new("neg", $"{overdueWork} work item(s) past their deadline", "/work?show=overdue", "daily", Roles.All));
         var exp = ExpiryItems().Count(x => x.Group != "Staff" && x.Group != "Office" && x.Days <= warn);
-        if (exp > 0) outList.Add(new("warn", $"{exp} document(s) expired or expiring within {warn} days", "/expiry-reports"));
+        if (exp > 0) outList.Add(new("warn", $"{exp} document(s) expired or expiring within {warn} days", $"/expiry?days={warn}", "reports", Roles.Office));
         foreach (var st in S.Staff.Where(s => s.Status != "left"))
             foreach (var (label, date) in StaffDocs(st))
             {
                 var k = DaysBetween(t, date);
-                if (k <= 60) outList.Add(new(k < 0 ? "neg" : "warn", $"{st.Name}: {label} {(k < 0 ? "expired" : "expires")} {date:dd/MM/yyyy}", "/hr"));
+                if (k <= 60) outList.Add(new(k < 0 ? "neg" : "warn", $"{st.Name}: {label} {(k < 0 ? "expired" : "expires")} {date:dd/MM/yyyy}", "/hr", "hr", Roles.Managers));
             }
         var pend = S.Records.Count(r => r.Status is RecordStatus.Pending or RecordStatus.ManagerApproved);
-        if (S.Settings.Approvals && pend > 0) outList.Add(new("info", $"{pend} entr{(pend == 1 ? "y" : "ies")} waiting for approval", "/data-pool?status=waiting"));
-        foreach (var r in S.Reminders.Where(r => !r.Done && r.Date <= t)) outList.Add(new("info", $"Reminder: {r.Title}" + (r.Amount is { } a ? $" ({a:N2})" : ""), "/my-reminders"));
-        foreach (var e in S.Enquiries.Where(e => e.FollowUp <= t && e.Status is not ("won" or "lost"))) outList.Add(new("info", $"Follow up enquiry: {e.Name} ({e.Service})", "/enquiries"));
+        if (S.Settings.Approvals && pend > 0) outList.Add(new("info", $"{pend} entr{(pend == 1 ? "y" : "ies")} waiting for approval", "/data-pool?status=waiting", "daily", Roles.Managers));
+        foreach (var r in S.Reminders.Where(r => !r.Done && r.Date <= t && (r.UserId == null || r.UserId == userId))) outList.Add(new("info", $"Reminder: {r.Title}" + (r.Amount is { } a ? $" ({a:N2})" : ""), "/lists/reminders", "core", Roles.All));
+        foreach (var e in S.Enquiries.Where(e => e.FollowUp <= t && e.Status is not ("won" or "lost"))) outList.Add(new("info", $"Follow up enquiry: {e.Name} ({e.Service})", "/lists/enquiries", "sales", Roles.Office));
         foreach (var l in S.Leave.Where(l => l.Status == "requested"))
-            outList.Add(new("info", $"Leave request: {PartyName(PartyType.Staff, l.StaffId)} {l.Start:dd/MM/yyyy}–{l.End:dd/MM/yyyy}", "/hr?tab=leave"));
+            outList.Add(new("info", $"Leave request: {PartyName(PartyType.Staff, l.StaffId)} {l.Start:dd/MM/yyyy}–{l.End:dd/MM/yyyy}", "/hr?tab=leave", "hr", Roles.Managers));
         return outList;
     }
 }

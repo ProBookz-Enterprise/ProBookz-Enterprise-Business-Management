@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using ProBookz.Api.Auth;
 using ProBookz.Application;
 using ProBookz.Domain;
 using ProBookz.Domain.Entities;
@@ -17,6 +18,11 @@ public sealed class ErrorMiddleware(RequestDelegate next, ILogger<ErrorMiddlewar
             ctx.Response.StatusCode = 400;
             await ctx.Response.WriteAsJsonAsync(new { error = ex.Message });
         }
+        catch (BadHttpRequestException ex)
+        {
+            ctx.Response.StatusCode = ex.StatusCode;
+            await ctx.Response.WriteAsJsonAsync(new { error = "Some of the information sent is missing or not valid. Check the form and try again." });
+        }
         catch (DbUpdateConcurrencyException)
         {
             ctx.Response.StatusCode = 409;
@@ -31,35 +37,43 @@ public sealed class ErrorMiddleware(RequestDelegate next, ILogger<ErrorMiddlewar
     }
 }
 
-/// <summary>Blocks writes when the subscription is suspended or expired (reading and exporting still work).</summary>
-public sealed class ActiveTenantFilter(AppDbContext db, ITenantContext t, IConfiguration cfg) : IEndpointFilter
+/// <summary>Needs an active membership in the chosen business. Blocks writes when the subscription is suspended or expired (reading and exporting still work).</summary>
+public sealed class ActiveTenantFilter(RequestSession t, IConfiguration cfg) : IEndpointFilter
 {
     public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext ctx, EndpointFilterDelegate next)
     {
-        if (t.IsSuperAdmin || t.TenantId == Guid.Empty || HttpMethods.IsGet(ctx.HttpContext.Request.Method)) return await next(ctx);
-        var tenant = await db.Tenants.AsNoTracking().FirstOrDefaultAsync(x => x.Id == t.TenantId);
-        if (tenant == null) return Results.Json(new { error = "Business not found." }, statusCode: 404);
+        if (t.Tenant is not { } tenant)
+            return Results.Json(new { error = "You don't have access to this business. Choose another one or ask its owner.", code = "no_business" }, statusCode: 403);
+        if (HttpMethods.IsGet(ctx.HttpContext.Request.Method)) return await next(ctx);
+        var why = WhyReadOnly(tenant, cfg);
+        return why == null ? await next(ctx) : Results.Json(new { error = why, code = "read_only" }, statusCode: 402);
+    }
+
+    /// <summary>The reason this business can only read and export, or null. The web app gets the same answer in the session.</summary>
+    public static string? WhyReadOnly(Tenant tenant, IConfiguration cfg)
+    {
         var today = DateOnly.FromDateTime(LedgerLoader.DubaiNow());
         var grace = cfg.GetValue("App:GraceDays", 7);
-        string? why = tenant.Status switch
+        return tenant.Status switch
         {
             "suspended" => "This business account is suspended. Please contact ProBookz.",
             "trial" when tenant.TrialEndsOn < today => "Your free trial has ended. Please contact ProBookz to activate your plan.",
             "active" when tenant.PaidUntil < today.AddDays(-grace) => "Your subscription has expired. Please renew to keep adding data.",
             _ => null,
         };
-        return why == null ? await next(ctx) : Results.Json(new { error = why }, statusCode: 402);
     }
 }
 
 public static class EndpointExtensions
 {
+    // The super admin has no shortcut here: inside a business only the membership role and the plan count.
+
     /// <summary>Only tenants whose plan includes <paramref name="module"/> can call these routes.</summary>
     public static TBuilder RequireModule<TBuilder>(this TBuilder b, string module) where TBuilder : IEndpointConventionBuilder =>
         b.AddEndpointFilter(async (ctx, next) =>
         {
             var t = ctx.HttpContext.RequestServices.GetRequiredService<ITenantContext>();
-            if (t.IsSuperAdmin || (Plans.Modules.TryGetValue(t.Plan, out var mods) && mods.Contains(module))) return await next(ctx);
+            if (Plans.Includes(t.Plan, module)) return await next(ctx);
             return Results.Json(new { error = "Your plan does not include this feature. Upgrade to ProBookz Full." }, statusCode: 403);
         });
 
@@ -67,7 +81,7 @@ public static class EndpointExtensions
         b.AddEndpointFilter(async (ctx, next) =>
         {
             var t = ctx.HttpContext.RequestServices.GetRequiredService<ITenantContext>();
-            if (t.IsSuperAdmin || roles.Contains(t.Role)) return await next(ctx);
+            if (roles.Contains(t.Role)) return await next(ctx);
             return Results.Json(new { error = "You don't have permission for this action." }, statusCode: 403);
         });
 }
@@ -88,6 +102,22 @@ public static class Db
     }
 
     public static string NewStatus(TenantSettings s) => s.Approvals ? RecordStatus.Pending : RecordStatus.CfoApproved;
+
+    /// <summary>
+    /// An approved entry can be changed only by a role that can give the same approval: owner or CFO after the final approval, also the manager
+    /// after the first one (GAP-012). It counts only while the business uses approvals. Controlled reopening belongs to P04 (PB-Q17).
+    /// </summary>
+    public static bool MayChange(Record r, TenantSettings s, ITenantContext t) => !s.Approvals || r.Status switch
+    {
+        RecordStatus.CfoApproved => Roles.Approvers.Contains(t.Role),
+        RecordStatus.ManagerApproved => Roles.Managers.Contains(t.Role),
+        _ => true,
+    };
+
+    public static void RequireMayChange(Record r, TenantSettings s, ITenantContext t) =>
+        Require(MayChange(r, s, t), r.Status == RecordStatus.CfoApproved
+            ? $"{r.TxnNo} has the final approval. Only the owner or CFO can change it."
+            : $"{r.TxnNo} is approved by a manager. Only a manager, the owner or the CFO can change it.");
 
     public static Expense NewExpense(DateOnly date, string category, decimal amount, Guid paidFrom, string note) => new()
     {

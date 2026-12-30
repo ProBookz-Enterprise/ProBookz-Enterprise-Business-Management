@@ -19,7 +19,7 @@ public sealed record BulkRow(DateOnly Date, Guid CustomerId, string Application,
     decimal CusDiscount, decimal ServiceCharge, decimal AgentCommission, decimal AgentFee, Guid? StaffId, bool Vat);
 
 /// <summary>Invoices, quotations, quick entry and bulk entry — every invoice line becomes a <see cref="Record"/>.</summary>
-public sealed class InvoiceService(AppDbContext db, NumberService numbers, LedgerLoader loader, MoneyService money)
+public sealed class InvoiceService(AppDbContext db, NumberService numbers, LedgerLoader loader, MoneyService money, ITenantContext tenant)
 {
     public async Task<Invoice> CreateAsync(InvoiceInput input, Func<Invoice, List<Record>, Task>? afterRecords = null)
     {
@@ -71,6 +71,7 @@ public sealed class InvoiceService(AppDbContext db, NumberService numbers, Ledge
         var settings = await db.SettingsAsync();
         var inv = await db.Invoices.Include(i => i.Lines).FirstOrDefaultAsync(i => i.Id == id) ?? throw new BusinessRuleException("Invoice not found.");
         Db.Require(inv.Status is not (InvoiceStatus.Void or InvoiceStatus.Converted), $"{inv.No} can't be edited (cancelled or converted).");
+        await RequireMayChangeEntriesAsync(id, settings);
         var newLines = BuildLines(input, settings.VatRate);
 
         inv.Date = input.Date; inv.StaffId = input.StaffId; inv.Note = input.Note ?? ""; inv.DueDate = input.DueDate;
@@ -112,6 +113,7 @@ public sealed class InvoiceService(AppDbContext db, NumberService numbers, Ledge
         if (inv.Kind == InvoiceKind.Invoice)
             Db.Require(!await db.PaymentAllocations.AnyAsync(a => a.TargetId == id && db.Payments.Any(p => p.Id == a.PaymentId)),
                 "This invoice has payments linked to it. Delete or move those payments first.");
+        await RequireMayChangeEntriesAsync(id, await db.SettingsAsync());
         inv.Status = InvoiceStatus.Void; inv.VoidedAt = DateTimeOffset.UtcNow;
         foreach (var r in await db.Records.Where(r => r.InvoiceId == id).ToListAsync()) r.DeletedAt = DateTimeOffset.UtcNow;
         await db.SaveChangesAsync();
@@ -178,6 +180,12 @@ public sealed class InvoiceService(AppDbContext db, NumberService numbers, Ledge
     }
 
     // ---------- helpers ----------
+    /// <summary>Changing or cancelling an invoice changes its entries, so an approved entry protects the whole invoice (GAP-012).</summary>
+    private async Task RequireMayChangeEntriesAsync(Guid invoiceId, TenantSettings settings)
+    {
+        foreach (var r in await db.Records.Where(r => r.InvoiceId == invoiceId).ToListAsync()) Db.RequireMayChange(r, settings, tenant);
+    }
+
     private static List<InvoiceLine> BuildLines(InvoiceInput input, decimal rate)
     {
         var incl = input.VatInclusive && input.VatApplicable;

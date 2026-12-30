@@ -20,6 +20,8 @@ public static class SettingsEndpoints
             Db.Require(body.VatQuarterEndMonth is >= 1 and <= 12, "Choose the month a VAT quarter ends.");
             Db.Require(body.BusinessName.Trim() != "", "Enter the business name.");
             Db.Require(body.Prefixes.Values.All(p => p.Length <= 10), "Number prefixes can be up to 10 characters.");
+            // without this rule a manager could switch approvals off, change an approved entry and switch them on again (GAP-012)
+            Db.Require(body.Approvals == s.Approvals || Roles.Approvers.Contains(tc.Role), "Only the owner or CFO can switch approvals on or off.");
             var tenantId = s.TenantId;
             foreach (var p in typeof(TenantSettings).GetProperties().Where(p => p.CanWrite && p.Name != nameof(TenantSettings.TenantId)))
                 p.SetValue(s, p.GetValue(body));

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { api, download, setToken, type Role, type Session } from "../api";
+import { api, download, type Role, type Session } from "../api";
 import { act, fmtDT, fmtDate, go, invalidateLookups, nameIn, todayStr, toastErr, toastOk, useApi, waLink, useAuth, useLookups, type Settings } from "../lib";
 import { Badge, Card, ConfirmButton, ErrorBox, Loading, Page, RecordForm, Stat, Table, Tabs, kv, type FieldSpec } from "../ui";
 
@@ -230,7 +230,7 @@ export function Account() {
     setBusy(true);
     try {
       const r = await api.post<{ accessToken: string; session: Session }>("/auth/change-password", { currentPassword: v.currentPassword, newPassword: v.newPassword });
-      setToken(r.accessToken); signIn(r.accessToken, r.session);
+      signIn(r.accessToken, r.session);
       setV({ currentPassword: "", newPassword: "", again: "" });
       toastOk("Password changed. Other devices have been signed out.");
     } catch (err) { toastErr(err); } finally { setBusy(false); }

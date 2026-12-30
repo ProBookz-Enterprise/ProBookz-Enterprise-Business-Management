@@ -82,6 +82,7 @@ public static class DataEndpoints
             Guid map(string old) => ids.TryGetValue(old, out var g2) ? g2 : ids[old] = Guid.NewGuid();
             Remap(root, map);
 
+            db.CheckReferences = false; // every id was just replaced by a new one, so none can belong to another business
             var counts = new Dictionary<string, int>();
             await using var tx = await db.Database.BeginTransactionAsync();
 

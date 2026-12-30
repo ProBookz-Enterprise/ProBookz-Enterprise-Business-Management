@@ -28,10 +28,11 @@ public static class HrEndpoints
         var g = t.MapGroup("/hr").RequireModule("hr").WithTags("HR");
 
         // ---------- people overview ----------
-        g.MapGet("/staff-overview", async (LedgerLoader loader) =>
+        g.MapGet("/staff-overview", async (LedgerLoader loader, ITenantContext tc) =>
         {
             var l = await loader.LoadAsync();
-            return l.S.Staff.OrderBy(s => s.Status).ThenBy(s => s.Name).Select(s => new
+            // staff and PRO see their own file only (GAP-016)
+            return l.S.Staff.Where(s => Roles.Finance.Contains(tc.Role) || s.Id == tc.StaffId).OrderBy(s => s.Status).ThenBy(s => s.Name).Select(s => new
             {
                 s.Id, s.Name, s.Designation, s.DepartmentId, s.Status, s.JoiningDate, s.PayMethod,
                 gross = Hr.MonthlyGross(s), leave = Hr.LeaveBalance(s, l.S.Leave, l.Today), gratuity = Hr.Gratuity(s, l.S.Leave, l.Today),
@@ -49,10 +50,11 @@ public static class HrEndpoints
         }).RequireRoles(Roles.Finance);
 
         // ---------- attendance ----------
-        g.MapGet("/attendance", async (string month, AppDbContext db) =>
+        g.MapGet("/attendance", async (string month, AppDbContext db, ITenantContext tc) =>
         {
             var ms = ParseMonth(month); var me = MonthEnd(ms);
-            return await db.Attendance.AsNoTracking().Where(a => a.Date >= ms && a.Date <= me).ToListAsync();
+            var all = Roles.Finance.Contains(tc.Role); var own = tc.StaffId;
+            return await db.Attendance.AsNoTracking().Where(a => a.Date >= ms && a.Date <= me && (all || a.StaffId == own)).ToListAsync();
         });
 
         g.MapPost("/attendance", async (List<AttendanceInput> items, AppDbContext db) =>
@@ -73,7 +75,7 @@ public static class HrEndpoints
         g.MapGet("/leave", async (AppDbContext db, ITenantContext tc) =>
         {
             var q = db.Leave.AsNoTracking();
-            if (tc.Role is Roles.Staff or Roles.Pro && tc.StaffId is { } sid) q = q.Where(x => x.StaffId == sid);
+            if (tc.Role is Roles.Staff or Roles.Pro) q = q.Where(x => x.StaffId == tc.StaffId); // no linked staff file: nothing
             return await q.OrderByDescending(x => x.Start).ToListAsync();
         });
 

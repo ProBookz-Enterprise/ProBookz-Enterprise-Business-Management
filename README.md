@@ -13,7 +13,7 @@ docs/  ARCHITECTURE.md — data model, tenancy, security, formulas
 > **Status (19-Dec-2026):** first built and run on the owner's PC with .NET SDK 10.0.405 and PostgreSQL 17.7.
 > `dotnet build` succeeds, all tests pass (29 after the agent-fee change), the first migration (`Initial`) is generated and applied, sign-up,
 > sign-in, cash books, customers, agents, Bulk Entry, the Dashboard and Quick Entry were tried in the browser.
-> See section 11 for the fixes that were needed. The list at the end ("Things to check first") still applies.
+> See section 11 for the fixes that were needed and section 13 for the P01 changes.
 
 ---
 
@@ -21,9 +21,9 @@ docs/  ARCHITECTURE.md — data model, tenancy, security, formulas
 
 | Tool | Version |
 |---|---|
-| .NET SDK | 10.0 |
-| EF Core CLI | `dotnet tool install --global dotnet-ef` |
-| PostgreSQL | 17 (16 also works) |
+| .NET SDK | 10.0 (`api/global.json` accepts any 10.0 version from 10.0.100) |
+| EF Core CLI | fixed in `api/.config/dotnet-tools.json`; `dotnet tool restore` installs it |
+| PostgreSQL | 17. The automated tests also pass on 16 and 18 |
 | Node.js | 20 or newer |
 
 ## 2. Run the API locally
@@ -31,27 +31,33 @@ docs/  ARCHITECTURE.md — data model, tenancy, security, formulas
 ```powershell
 cd api
 dotnet restore
+dotnet tool restore
+dotnet dev-certs https --trust     # once per computer, for https://localhost:7080
 ```
 
 Store the secrets with user-secrets. Never put them in `appsettings.json`:
 
 ```powershell
 cd src/ProBookz.Api
-dotnet user-secrets init
-dotnet user-secrets set "ConnectionStrings:Default" "Host=localhost;Database=probookz;Username=probookz;Password=<your password>"
+dotnet user-secrets set "ConnectionStrings:Default" "Host=localhost;Database=probookz;Username=probookz_app;Password=<app password>"
 dotnet user-secrets set "Jwt:Key" "<random string, at least 64 characters>"
 cd ../..
 ```
 
-Create the database schema. The first migration has not been generated yet, so do that once:
+Create or update the database schema, then make the normal login for the API. `postgres` stands for your administrator login:
 
 ```powershell
-$env:PROBOOKZ_DB = "Host=localhost;Database=probookz;Username=probookz;Password=<your password>"
-dotnet ef migrations add Initial -p src/ProBookz.Infrastructure -s src/ProBookz.Api
-dotnet ef database update -p src/ProBookz.Infrastructure -s src/ProBookz.Api
+$env:PROBOOKZ_DB = "Host=localhost;Database=probookz;Username=postgres;Password=<administrator password>"
+dotnet ef database update -p src/ProBookz.Infrastructure -s src/ProBookz.Infrastructure
+Remove-Item Env:PROBOOKZ_DB
+psql -h localhost -U postgres -d probookz -f scripts/create-app-login.sql     # once per database
 ```
 
-Start the API (https://localhost:7080, health check at `/health`, OpenAPI at `/openapi/v1.json` in Development):
+**The API must not sign in to PostgreSQL as a superuser.** PostgreSQL skips row-level security for superusers, so the second
+guard between businesses would be off. The API then writes a warning in the log, and `/health/ready` says `bypassed`
+(outside Development it also answers 503).
+
+Start the API (https://localhost:7080, `/health` says it runs, `/health/ready` says that the database, the schema and row security are fine, OpenAPI at `/openapi/v1.json` in Development):
 
 ```powershell
 dotnet run --project src/ProBookz.Api --launch-profile https
@@ -72,17 +78,26 @@ Run the tests (ledger, VAT, payroll, gratuity, loans, bank-statement import):
 dotnet test
 ```
 
+The tests for sign-in, roles, plans, business separation and row security need a **local** PostgreSQL. They make their own
+database and login and remove both. Without the variable they are reported as skipped, not as passed:
+
+```powershell
+$env:PROBOOKZ_TEST_DB = "Host=localhost;Database=postgres;Username=postgres;Password=<administrator password>"
+dotnet test
+Remove-Item Env:PROBOOKZ_TEST_DB
+```
+
 ## 3. Run the web app locally
 
 ```powershell
 cd web
-npm install
+npm ci
 npm run dev        # http://localhost:5173 — /api is proxied to https://localhost:7080
 npm run typecheck
 npm run build      # output in web/dist
 ```
 
-For a build that talks to an API on another domain, copy `.env.example` to `.env.production` and set
+For a build that talks to an API on another domain, make a file `.env.production` with
 `VITE_API_URL=https://api.yourdomain.com`.
 
 ## 4. Configuration
@@ -102,7 +117,9 @@ For a build that talks to an API on another domain, copy `.env.example` to `.env
 | `App:AuthAttemptsPerMinute` | appsettings | Sign-in / sign-up / reset tries allowed per IP per minute (default 10) |
 | `ASPNETCORE_FORWARDEDHEADERS_ENABLED` | env (Azure) | `true` behind App Service, so rate limiting sees the real client IP |
 | `PROBOOKZ_ADMIN_PASSWORD` | env (one-time) | Only for `--create-super-admin` |
-| `PROBOOKZ_DB` | env (dev only) | Connection string for `dotnet ef` design-time commands |
+| `PROBOOKZ_DB` | env (dev only) | Administrator connection string for `dotnet ef` commands |
+| `PROBOOKZ_TEST_DB` | env (tests only) | Administrator connection string of a local PostgreSQL for the automated tests |
+| `VITE_TEST_LOCALES` | env (web, tests only) | `1` keeps the two test languages in a build. Never set it for a release |
 
 Sign-in uses a short-lived JWT access token, kept in memory in the browser, plus a refresh token in an
 httpOnly cookie `pb_rt` scoped to `/api/v1/auth`. Refresh tokens are rotated on every use and stored only as
@@ -110,7 +127,8 @@ SHA-256 hashes.
 
 ## 5. Deploy to Azure
 
-1. **Azure Database for PostgreSQL – Flexible Server** (v17). Create database `probookz` and an app user.
+1. **Azure Database for PostgreSQL – Flexible Server** (v17). Create database `probookz`, run the migrations as the administrator, and make the app login with
+   `api/scripts/create-app-login.sql`. The app login must not be an administrator.
    Allow access from the App Service (VNet integration or firewall rule).
 2. **Key Vault**: add the secrets `ConnectionStrings--Default` and `Jwt--Key`.
 3. **App Service (Linux, .NET 10)** for the API.
@@ -121,8 +139,9 @@ SHA-256 hashes.
    - Also set `App__WebUrl`, `Cors__Origins__0`, `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true`, and `App__CookieSameSite=None` if the web app is on a different domain.
    - Deploy with `dotnet publish src/ProBookz.Api -c Release`, either zip-deploy or from GitHub Actions.
    - Run migrations once per release. Either:
-     - `dotnet ProBookz.Api.dll --migrate` from the App Service SSH console, or
-     - generate an idempotent script with `dotnet ef migrations script --idempotent` and run it.
+     - generate an idempotent script with `dotnet ef migrations script --idempotent` and run it as the administrator (recommended), or
+     - `dotnet ProBookz.Api.dll --migrate`, only if the login in use owns the tables.
+   - Do not put a PgBouncer in transaction mode between the API and PostgreSQL: the business is set per connection.
 4. **Static Web Apps** for `web/`: app location `web`, output `dist`, build env `VITE_API_URL=https://<api host>`.
    - Add a custom domain (e.g. `app.probookz.net`).
    - Or put the API behind the same domain with Front Door and keep `SameSite=Lax`.
@@ -144,7 +163,8 @@ SHA-256 hashes.
   - companies and employee documents, the document tracker,
   - partners, services hub, enquiries, approvals.
 
-  The exact module list is in `Plans.Modules` (`ProBookz.Domain/Common.cs`) and `PLAN_MODULES` (`web/src/lib.tsx`). Keep the two the same.
+  The exact module list is in `Plans.Modules` (`ProBookz.Domain/Common.cs`). The web app gets it from the API with the session.
+  Enquiries and approvals are available on Basic too in the code; which is right is an open question (PB-Q48).
 - **Manual billing**: the super admin opens *Super admin → businesses* and sets:
   - plan,
   - status (`trial` / `active` / `suspended`),
@@ -153,9 +173,13 @@ SHA-256 hashes.
 
   After the trial ends, or after paid-until + `GraceDays`, the business becomes **read-only**: the API returns 402 on writes, and the web shows a banner. A suspended business is read-only straight away.
 - **Roles inside a business**: owner, manager, CFO, accountant, staff, PRO.
+  - What each role may see and do is a provisional table (test `Role_table`, open question PB-Q46). Only the owner can make an owner or CFO.
+  - Pay, IBAN and identity details are for owner, manager, CFO and accountant. Other people see their own file only.
+  - Removing a person, changing a role or plan, or changing a password works on the next click, not after 15 minutes.
+  - The ProBookz super admin manages plans but cannot open a business unless its owner invites them.
   - The owner invites people from *Users & roles*. The app makes a link to send by WhatsApp or email.
   - One person can belong to several businesses and switch between them.
-- **Audit log**: every change to money, sales, payroll and master records is stored with who did it and the before/after values. File uploads and deletes are logged too.
+- **Audit log**: every change to money, sales, payroll and master records is stored with who did it and the before/after values. File uploads and deletes, invitations, role changes, removed access, reset links and plan changes are logged too. The database refuses to change or delete audit rows.
 - **Forgotten passwords** (no email service yet):
   - The owner opens *Users & roles → Reset link* for a team member. This is refused if that person also works in another business.
   - For anyone else, the super admin uses *Super admin → Password reset for any user*.
@@ -178,26 +202,15 @@ SHA-256 hashes.
 
 All IDs are re-created. *Backup → Download* exports the business in the same layout, so the data can always be taken back offline.
 
-## 8. Things to check first (not yet compiled)
+## 8. Still to check
 
-1. **Build the API** and fix any compile errors. The areas most likely to need small fixes:
-   - LINQ joins in `AdminEndpoints.cs` (team audit) and `ReportEndpoints.cs`.
-   - The reflection-based tenant/soft-delete filter in `AppDbContext.ApplyTenantFilter<T>`.
-   - The owned JSON columns (`Package.Steps`, `TrackedDocument.Moves`, `StaffReminder.Replies`) with Npgsql 10.
-2. **Generate the first migration** and read it. Check:
-   - every business table has `tenant_id` with an index,
-   - the unique indexes (invoice no, payroll month, VAT return quarter, number series) look right.
-3. **Run `dotnet test`**. The ledger and HR numbers in the tests were matched against the live ProBookz formulas.
-4. **Tenant isolation test**: create two businesses and confirm neither can read or write the other's records. Try changing ids in requests.
-5. **Number series** under load: `NumberService` uses `INSERT … ON CONFLICT … RETURNING`. Check there are no duplicate invoice numbers when two users save at the same time.
-6. **Cookies across domains**: with web and API on different domains, refresh needs `SameSite=None` and HTTPS.
-7. **Import**: try a real offline backup file and compare the dashboard totals with the offline app.
-8. **WPS SIF**: check the generated file with the bank before the first real salary run.
-9. **Security review** before go-live:
-   - check the rate limiter, password reset and change password end to end,
-   - email verification is not added (there is no email service yet),
-   - HTTPS only, and the CSP header on Static Web Apps.
-10. **Document scans**: upload a phone photo and a PDF, download them, and check another business gets 404 for the same file id. If storage grows, move `StoredFile.Data` to Azure Blob Storage; the API shape can stay the same.
+The current list of open points is the gap register in the engineering repository. The ones that matter before go-live:
+
+1. **Import**: try a real offline backup file and compare the dashboard totals with the offline app.
+2. **WPS SIF**: check the generated file with the bank before the first real salary run.
+3. **Cookies across domains**: with web and API on different domains, refresh needs `SameSite=None` and HTTPS.
+4. **Email verification** is not there (no email service yet). Set a CSP header on Static Web Apps.
+5. **Document scans**: if storage grows, move `StoredFile.Data` to Azure Blob Storage; the API shape can stay the same.
 
 ## 9. Not included yet (future work)
 
@@ -205,7 +218,7 @@ All IDs are re-created. *Backup → Download* exports the business in the same l
 - Automatic email or WhatsApp sending (WhatsApp Business API, Azure Communication Services). Today messages go out through wa.me buttons and copied links.
 - Self-service "forgot password" by email. Today the owner or ProBookz support makes the reset link.
 - Moving scans to Azure Blob Storage once volumes grow.
-- Arabic UI.
+- Arabic UI. The base is ready (section 13), but the languages are an open question (PB-Q49) and most screens still have English text inside.
 - Mobile app.
 
 ## 10. Updates matching probookz.net
@@ -234,9 +247,19 @@ To do for the team:
 - VAT is worked out on (service charge − discount). With a discount and no service charge it goes negative (e.g. −2.00). probookz.net does the same; decide whether VAT should stop at 0.
 - The new-business sign-up already creates a "Cash" cash book.
 
-How it was run locally (owner's PC): PostgreSQL 17 portable in `C:\Users\WELLCOME\probookz-saas-local\pgsql`, data in `pgdata`, port 5433, localhost only, no Windows service.
+How it was run locally (owner's PC): portable PostgreSQL 17, port 5433, localhost only, no Windows service.
 API: `dotnet run --project api/src/ProBookz.Api --no-launch-profile` with `ASPNETCORE_URLS=http://localhost:5080` and `ASPNETCORE_ENVIRONMENT=Development`. Web: `PROBOOKZ_API=http://localhost:5080 npm run dev`.
 
 ## 12. Agent fee on the agent's card — 19 Dec 2026
 
 Owner decision (same as probookz.net migration 042): when the agent pays the government fee with their own card and also charges us a fee, the fee is added to what we owe the agent. `Ledger.AgentRowEffect`: deducted → Amount − Commission + Fee; deferred → Amount + Fee (receivable = Commission). Test `Agent_fee_on_agent_card_is_owed_to_the_agent` (Tasheel 76.14, commission 60, fee 5 → we owe 21.14, profit 8).
+
+## 13. P01 changes (application shell, tenancy and permissions)
+
+- **Upgrade**: run the migration `TenantRowSecurity` (section 2). It does not change existing rows. Everybody must sign in once again.
+- **Business separation**: the API checks the user, membership, role and plan in the database on every request; every id sent by a user must belong to the same business (`ReferenceGuard`); PostgreSQL row-level security is the second guard.
+- **New tables**: a table with `tenant_id` needs its own row-security policy in its migration, and its references need a line in `ReferenceGuard.Of`. Tests fail when either is forgotten.
+- **Database work by hand**: with row security on, a query in psql shows no business rows until you run `SET app.tenant_id = '<business id>';`. Make backups as an administrator, or `pg_dump` stops with an error.
+- **Search** (Ctrl+K) and **+ New** show only what the role and plan allow. The rules for menu, New list and pages are together in `web/src/nav.ts`.
+- **Texts** of the shell, sign-in pages and dashboard are in `web/src/locales/en.ts`. `npm run strings` counts the texts still inside other screens. In development, `?lang=x-long` and `?lang=x-rtl` before the `#` show long text and a right-to-left layout for testing.
+- **Packages**: all versions are exact, in `api/Directory.Packages.props`.

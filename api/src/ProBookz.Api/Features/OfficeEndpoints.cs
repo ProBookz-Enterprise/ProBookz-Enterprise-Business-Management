@@ -19,7 +19,7 @@ public static class OfficeEndpoints
 
     public static void MapOfficeEndpoints(this RouteGroupBuilder t)
     {
-        var g = t.MapGroup("/office").RequireModule("office").WithTags("Office");
+        var g = t.MapGroup("/office").RequireModule("office").RequireRoles(Roles.Office).WithTags("Office");
 
         // ---------- office documents ----------
         g.MapGet("/renewals", async (AppDbContext db) => await db.Renewals.AsNoTracking().OrderByDescending(r => r.RenewedOn).ToListAsync());

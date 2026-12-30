@@ -84,6 +84,15 @@ public static class FileEndpoints
     private static async Task CheckOwnerAsync(AppDbContext db, ITenantContext tc, string ownerType, Guid ownerId)
     {
         Db.Require(FileOwners.All.Contains(ownerType), "Unknown record type.");
+        var (module, roles) = ownerType switch
+        {
+            "entity-document" or "company-employee" or "tracked-document" => ("documents", Roles.All),
+            "office-document" => ("office", Roles.Office),
+            "expense" => ("money", Roles.Office),
+            "customer" => ("customers", Roles.Office),
+            _ => ("core", Roles.All),
+        };
+        Db.Require(Plans.Includes(tc.Plan, module) && roles.Contains(tc.Role), "You don't have permission for these files.");
         if (ownerType == "staff")
             Db.Require(Roles.Managers.Contains(tc.Role) || tc.StaffId == ownerId, "Only managers can see staff files.");
         var exists = ownerType switch
@@ -98,6 +107,8 @@ public static class FileEndpoints
             _ => false,
         };
         Db.Require(exists, "Record not found.");
+        if (ownerType == "expense" && !Roles.Finance.Contains(tc.Role))
+            Db.Require(!await db.Expenses.AnyAsync(x => x.Id == ownerId && (x.PayrollLineId != null || x.HrStaffId != null)), "Only managers and finance can see salary files.");
     }
 
     /// <summary>Decides the type from the file's first bytes, not from what the browser claims.</summary>

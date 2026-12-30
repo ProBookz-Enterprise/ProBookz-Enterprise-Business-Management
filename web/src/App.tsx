@@ -1,6 +1,10 @@
-import { useState, type ReactNode } from "react";
-import type { Role } from "./api";
-import { FINANCE, MANAGERS, Toasts, daysUntil, fmtDate, useAuth, useRoute, type Route } from "./lib";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import type { Session } from "./api";
+import { t } from "./i18n";
+import { Toasts, daysUntil, fmtDate, invalidateLookups, useAuth, useLookupsFailed, useRoute, type Route } from "./lib";
+import { NEW_ITEMS, menuFor, ruleFor, type Rule } from "./nav";
+import { Palette } from "./Palette";
+import { Page } from "./ui";
 import { AcceptInvite, Login, Register, ResetPassword } from "./pages/Auth";
 import { Dashboard } from "./pages/Dashboard";
 import { BulkEntry, DataPool, InvoiceForm, InvoiceList, InvoiceView, QuickEntry, WorkItems } from "./pages/Sales";
@@ -10,69 +14,6 @@ import { Companies, Employees, Office, Tracker } from "./pages/Office";
 import { HrPage, PayrollRunPage } from "./pages/Hr";
 import { ListPage } from "./pages/Lists";
 import { Account, Audit, Backup, SettingsPage, SuperAdmin, Team } from "./pages/Admin";
-
-interface NavItem { to: string; label: string; module?: string; roles?: Role[] }
-const NAV: [string, NavItem[]][] = [
-  ["", [{ to: "/", label: "Dashboard" }]],
-  ["Daily work", [
-    { to: "/quick", label: "Quick entry", module: "daily" },
-    { to: "/bulk", label: "Bulk entry", module: "daily" },
-    { to: "/work", label: "Work items", module: "daily" },
-    { to: "/data-pool", label: "Data pool", module: "daily" },
-    { to: "/lists/enquiries", label: "Enquiries", module: "sales" },
-  ]],
-  ["Sales", [
-    { to: "/invoices", label: "Invoices", module: "sales" },
-    { to: "/invoices?kind=quotation", label: "Quotations", module: "sales" },
-    { to: "/customers", label: "Customers", module: "customers" },
-    { to: "/receivables", label: "Receivables", module: "reports" },
-  ]],
-  ["Money", [
-    { to: "/payments", label: "Payments", module: "money" },
-    { to: "/expenses", label: "Expenses", module: "money" },
-    { to: "/cash-books", label: "Cash & bank", module: "money" },
-    { to: "/adjustments", label: "Reconcile & adjust", module: "money", roles: FINANCE },
-    { to: "/cards", label: "Credit cards", module: "banking" },
-    { to: "/loans", label: "Loans", module: "banking" },
-    { to: "/bank", label: "Bank statement", module: "banking", roles: FINANCE },
-  ]],
-  ["Reports", [
-    { to: "/reports/agents", label: "Service agents", module: "reports" },
-    { to: "/reports/staff", label: "Staff performance", module: "reports" },
-    { to: "/reports/pl", label: "Profit & loss", module: "reports", roles: FINANCE },
-    { to: "/reports/commission", label: "Staff / PRO commission", module: "reports", roles: FINANCE },
-    { to: "/vat", label: "VAT", module: "vat", roles: FINANCE },
-    { to: "/expiry", label: "Expiry", module: "reports" },
-    { to: "/partners", label: "Partners", module: "partners", roles: ["owner", "cfo"] },
-  ]],
-  ["Documents", [
-    { to: "/companies", label: "Companies", module: "documents" },
-    { to: "/employees", label: "Employees", module: "documents" },
-    { to: "/tracker", label: "Document tracker", module: "documents" },
-  ]],
-  ["Office", [
-    { to: "/office", label: "Office admin", module: "office" },
-    { to: "/lists/reminders", label: "My reminders" },
-    { to: "/lists/staff-reminders", label: "Staff reminders", roles: MANAGERS },
-    { to: "/lists/hub-services", label: "Services hub", module: "hub" },
-    { to: "/lists/hub-contacts", label: "Vendors & contacts", module: "hub" },
-  ]],
-  ["HR", [
-    { to: "/hr", label: "HR & payroll", module: "hr" },
-    { to: "/lists/departments", label: "Departments", module: "hr", roles: MANAGERS },
-  ]],
-  ["Setup", [
-    { to: "/lists/agents", label: "Service agents" },
-    { to: "/lists/cash-books", label: "Cash books & cards", roles: FINANCE },
-    { to: "/lists/packages", label: "Packages", roles: MANAGERS },
-    { to: "/lists/owners", label: "Partners", module: "partners", roles: ["owner"] },
-    { to: "/lists/referral-groups", label: "Commission groups", roles: MANAGERS },
-    { to: "/settings", label: "Settings", roles: MANAGERS },
-    { to: "/team", label: "Users & roles", roles: MANAGERS },
-    { to: "/audit", label: "Audit log", roles: ["owner", "cfo"] },
-    { to: "/backup", label: "Backup", roles: ["owner", "cfo"] },
-  ]],
-];
 
 function screen(r: Route): ReactNode {
   const [a, b, c] = r.parts;
@@ -112,7 +53,7 @@ function screen(r: Route): ReactNode {
     case "office": return <Office />;
     case "hr": return <HrPage />;
     case "payroll": return b ? <PayrollRunPage id={b} /> : <HrPage />;
-    case "lists": return b ? <ListPage kind={b} /> : null;
+    case "lists": return b ? <ListPage key={b + (r.query.get("new") ?? "")} kind={b} /> : null;
     case "settings": return <SettingsPage />;
     case "team": return <Team />;
     case "audit": return <Audit />;
@@ -126,58 +67,116 @@ function screen(r: Route): ReactNode {
 export function App() {
   const auth = useAuth();
   const route = useRoute();
+  const [a, b] = route.parts;
+
+  if (!auth.ready) return <div className="auth"><div className="muted" role="status">{t("app.loading")}</div></div>;
+  if (auth.offline)
+    return <div className="auth"><div className="card"><h1>{t("app.offline")}</h1><p className="muted">{t("app.offlineHelp")}</p><button className="btn" onClick={auth.retry}>{t("app.retry")}</button></div></div>;
+  if (a === "invite" && b) return <><AcceptInvite token={b} /><Toasts /></>;
+  if (a === "reset" && b) return <><ResetPassword token={b} /><Toasts /></>;
+  if (!auth.session) return <>{a === "register" ? <Register /> : <Login />}<Toasts /></>;
+  if (!auth.biz && (auth.session.businesses.length > 0 || !auth.session.user.isSuperAdmin)) return <><ChooseBusiness /><Toasts /></>;
+  // a new key per business: every screen starts again, so no figure of the previous business can stay visible
+  return <Shell key={auth.biz?.tenantId ?? "platform"} session={auth.session} route={route} />;
+}
+
+function ChooseBusiness() {
+  const { session, switchTo, signOut } = useAuth();
+  const list = session!.businesses;
+  return (
+    <div className="auth"><div className="card form g1">
+      <h1>{t(list.length ? "app.choose" : "app.noBusiness")}</h1>
+      <p className="muted">{t(list.length ? "app.chooseHelp" : "app.noBusinessHelp")}</p>
+      {list.map((x) => <button key={x.tenantId} className="btn2" onClick={() => switchTo(x.tenantId)}>{x.name} · {t(`role.${x.role}`)}</button>)}
+      <button className="btn" onClick={signOut}>{t("app.signOut")}</button>
+    </div></div>
+  );
+}
+
+function NoAccess({ rule }: { rule: Rule }) {
+  const { biz, has } = useAuth();
+  const plan = rule.module && !has(rule.module);
+  return (
+    <Page title={t("app.noAccess")}>
+      <p>{plan ? t("app.noAccessPlan", { plan: t(`plan.${biz!.plan}`), business: biz!.name }) : t("app.noAccessRole", { role: t(`role.${biz!.role}`), business: biz!.name })}</p>
+      <p><a href="#/">{t("app.backHome")}</a></p>
+    </Page>
+  );
+}
+
+function Shell({ session, route }: { session: Session; route: Route }) {
+  const auth = useAuth();
+  const { biz, allows } = auth;
   const [open, setOpen] = useState(false);
+  const [palette, setPalette] = useState<"search" | "new" | null>(null);
+  const listsFailed = useLookupsFailed();
+  const main = useRef<HTMLElement>(null);
+  const shownPath = useRef(route.path);
 
-  if (!auth.ready) return <div className="auth"><div className="muted">Loading ProBookz…</div></div>;
-  if (route.parts[0] === "invite" && route.parts[1]) return <><AcceptInvite token={route.parts[1]} /><Toasts /></>;
-  if (route.parts[0] === "reset" && route.parts[1]) return <><ResetPassword token={route.parts[1]} /><Toasts /></>;
-  if (!auth.session) return <>{route.parts[0] === "register" ? <Register /> : <Login />}<Toasts /></>;
-  const { session, biz } = auth;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k" && biz) { e.preventDefault(); setPalette("search"); }
+      if (e.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [biz]);
+  // after opening another page, the keyboard and screen reader continue at its start
+  useEffect(() => { if (shownPath.current !== route.path) { shownPath.current = route.path; main.current?.focus(); } }, [route.path]);
 
-  if (!biz && !session.user.isSuperAdmin)
-    return <div className="auth"><div className="card"><h1>No business yet</h1><p className="muted">Ask the owner of your business to invite you, or sign out and register a new business.</p><button className="btn" onClick={auth.signOut}>Sign out</button></div><Toasts /></div>;
-
-  const visible = (i: NavItem) => (!i.module || auth.has(i.module)) && (!i.roles || auth.can(...i.roles));
   const here = "/" + route.parts.join("/") + (route.parts[0] === "invoices" && route.query.get("kind") === "quotation" ? "?kind=quotation" : "");
-  const content = biz || route.parts[0] === "admin" || route.parts[0] === "account" ? screen(route) : <SuperAdmin />;
-  const trialLeft = biz?.status === "trial" ? daysUntil(biz.trialEndsOn) : null;
+  const rule = ruleFor(route.parts);
+  const own = route.parts[0] === "admin" || route.parts[0] === "account";
+  const content = own ? (route.parts[0] === "admin" && !session.user.isSuperAdmin ? null : screen(route)) : !biz ? <SuperAdmin /> : rule && !allows(rule) ? <NoAccess rule={rule} /> : screen(route);
+  const trialLeft = biz?.status === "trial" && !session.readOnly ? daysUntil(biz.trialEndsOn) : null;
+  const newItems = biz && !session.readOnly && NEW_ITEMS.some(allows);
 
   return (
     <div className="shell">
-      <nav className={"side" + (open ? " open" : "")} onClick={() => setOpen(false)}>
-        <div className="brand">ProBookz</div>
-        {biz && <div className="biz">{biz.name} · {biz.plan === "full" ? "Full" : "Basic"}</div>}
-        {biz && NAV.map(([grp, items]) => {
-          const shown = items.filter(visible);
+      <a className="skip" href="#main" onClick={(e) => { e.preventDefault(); main.current?.focus(); }}>{t("app.skip")}</a>
+      {open && <div className="shade" onClick={() => setOpen(false)} />}
+      <nav id="menu" aria-label={t("app.menu")} className={"side" + (open ? " open" : "")} onClick={(e) => (e.target as HTMLElement).closest("a") && setOpen(false)}>
+        <div className="brand">{t("app.name")}</div>
+        {biz && <div className="biz">{biz.name} · {t(`plan.${biz.plan}`)}</div>}
+        {biz && menuFor(biz.role).map(([grp, items]) => {
+          const shown = items.filter(allows);
           if (!shown.length) return null;
           return (
-            <div key={grp}>
-              {grp && <div className="grp">{grp}</div>}
-              {shown.map((i) => <a key={i.to} href={"#" + i.to} className={here === i.to ? "on" : ""}>{i.label}</a>)}
+            <div key={grp ?? ""}>
+              {grp && <div className="grp">{t(grp)}</div>}
+              {shown.map((i) => <a key={i.to} href={"#" + i.to} className={here === i.to ? "on" : ""} aria-current={here === i.to ? "page" : undefined}>{t(i.label)}</a>)}
             </div>
           );
         })}
-        {session.user.isSuperAdmin && <><div className="grp">ProBookz</div><a href="#/admin" className={here === "/admin" ? "on" : ""}>Super admin</a></>}
+        {session.user.isSuperAdmin && <><div className="grp">{t("nav.platform")}</div><a href="#/admin" className={here === "/admin" ? "on" : ""} aria-current={here === "/admin" ? "page" : undefined}>{t("nav.superAdmin")}</a></>}
       </nav>
       <div className="main">
-        <div className="top">
-          <button className="btn2 sm menu-btn" onClick={() => setOpen(!open)}>☰</button>
+        <header className="top">
+          <button className="btn2 sm menu-btn" aria-label={t("app.menu")} aria-controls="menu" aria-expanded={open} onClick={() => setOpen(!open)}>☰</button>
           <div className="row">
-            {session.businesses.length > 1 && (
-              <select value={biz?.tenantId ?? ""} onChange={(e) => auth.switchTo(e.target.value)}>
-                {session.businesses.map((b) => <option key={b.tenantId} value={b.tenantId}>{b.name}</option>)}
-              </select>
-            )}
+            {session.businesses.length > 1
+              ? <select aria-label={t("app.business")} value={biz?.tenantId ?? ""} onChange={(e) => auth.switchTo(e.target.value)}>
+                  {!biz && <option value="">{t("app.choose")}</option>}
+                  {session.businesses.map((b) => <option key={b.tenantId} value={b.tenantId}>{b.name}</option>)}
+                </select>
+              : <b>{biz?.name}</b>}
+            {biz && <span className="badge blue">{t(`role.${biz.role}`)}</span>}
           </div>
           <div className="row">
-            <a className="muted small" href="#/account" title="My account">{session.user.name}{biz ? ` · ${biz.role}` : ""}</a>
-            <button className="btn2 sm" onClick={auth.signOut}>Sign out</button>
+            {biz && <button className="btn2 sm" aria-haspopup="dialog" aria-keyshortcuts="Control+K" onClick={() => setPalette("search")}>{t("search.button")} <kbd>Ctrl K</kbd></button>}
+            {newItems && <button className="btn sm" aria-haspopup="dialog" onClick={() => setPalette("new")}>+ {t("new.button")}</button>}
+            <a className="muted small" href="#/account" title={t("app.account")}>{session.user.name}</a>
+            <button className="btn2 sm" onClick={auth.signOut}>{t("app.signOut")}</button>
           </div>
-        </div>
-        {trialLeft !== null && <div className="banner">Free trial: {trialLeft >= 0 ? `${trialLeft} day(s) left (ends ${fmtDate(biz!.trialEndsOn)})` : "ended — you can view and export, but not add data"}. Contact ProBookz to activate your plan.</div>}
-        {biz?.status === "suspended" && <div className="banner">This business account is suspended. You can view and export your data. Contact ProBookz.</div>}
-        {content ?? <div className="page"><h1>Page not found</h1><p><a href="#/">Back to the dashboard</a></p></div>}
+        </header>
+        {trialLeft !== null && <div className="banner">{t("app.trial", { n: trialLeft, date: fmtDate(biz!.trialEndsOn) })}</div>}
+        {session.readOnly && <div className="banner">{t("app.readOnly", { reason: session.readOnly })}</div>}
+        {biz && listsFailed && <div className="banner" role="alert">{t("app.listsFailed")} <button className="lnk" onClick={invalidateLookups}>{t("app.retry")}</button></div>}
+        <main id="main" ref={main} tabIndex={-1}>
+          {content ?? <Page title={t("app.notFound")}><p><a href="#/">{t("app.backHome")}</a></p></Page>}
+        </main>
       </div>
+      {palette && <Palette mode={palette} onClose={() => setPalette(null)} />}
       <Toasts />
     </div>
   );

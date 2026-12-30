@@ -1,6 +1,7 @@
 # ProBookz SaaS — React + .NET rebuild
 
 A new, separate product. The current probookz.net (Next.js + Supabase) stays untouched and keeps running.
+This file separates what is **built** from what is **planned**. The open points are in the gap register.
 The rules and calculations come from the current app and the offline edition
 (`al-wafi-platform/offline/full-src/2-core.js` is the reference for every formula).
 
@@ -11,8 +12,8 @@ The rules and calculations come from the current app and the offline edition
 | Frontend | React 19 + TypeScript + Vite — no other runtime packages (own small hash router, `useApi` hook, forms and tables in `src/lib.tsx` and `src/ui.tsx`) |
 | Backend | ASP.NET Core 10 (LTS) Web API, C# |
 | Database | PostgreSQL 17, EF Core 10 (Npgsql), code-first migrations |
-| Hosting | Azure: App Service (API), Static Web Apps (React), Azure Database for PostgreSQL Flexible Server, Blob Storage (files), Key Vault (secrets) |
-| Billing | Manual for now: super admin activates a company and sets its plan and expiry after bank transfer. Stripe can be added later behind the same `Subscription` table. |
+| Hosting | Azure: App Service (API), Static Web Apps (React), Azure Database for PostgreSQL Flexible Server, Key Vault (secrets). Files are in PostgreSQL today; Blob Storage is planned |
+| Billing | Manual for now: super admin activates a company and sets its plan and expiry after bank transfer. Plan, status and dates are columns of `tenants`; there is no subscriptions table. |
 | Scope of version 1 | Full ProBookz — all modules — before launch |
 
 ## Solution layout
@@ -20,26 +21,31 @@ The rules and calculations come from the current app and the offline edition
 ```
 probookz-saas/
   api/
-    ProBookz.Api/            controllers (minimal APIs grouped by module), auth, middleware
-    ProBookz.Application/    use cases, validation, ledger calculations (pure C#, unit-tested)
-    ProBookz.Domain/         entities, enums, value objects
-    ProBookz.Infrastructure/ EF Core DbContext, migrations, PostgreSQL, Blob storage, email
-    ProBookz.Tests/          xUnit: ledger maths, tenant isolation, API tests
-  web/                       React app (Vite)
-    src/modules/<module>/    pages, forms, API hooks per module
-    src/components/          table, money, date, forms, print layouts
+    src/ProBookz.Api/            minimal APIs per module (Features), sign-in and session check (Auth); invoice and money rules are still here (GAP-029)
+    src/ProBookz.Application/    ledger, VAT and HR calculations (pure C#, unit-tested)
+    src/ProBookz.Domain/         entities, roles, plans
+    src/ProBookz.Infrastructure/ EF Core DbContext, reference guard, row-security session, migrations
+    tests/ProBookz.Tests/        xUnit: ledger maths, access, business separation, row security
+  web/                           React app (Vite)
+    src/pages/                   screens, one file per area
+    src/nav.ts, Palette.tsx      menu, page rules, search and New
+    src/i18n.ts, locales/        texts, numbers and dates
+    src/ui.tsx, lib.tsx, api.ts  tables, forms, hooks, API client
   docs/
 ```
 
 ## SaaS model
 
 - **Tenant = a business (company).** Every business table has `TenantId`. EF Core global query filters add
-  `WHERE TenantId = current tenant` to every query; PostgreSQL row-level security is a second guard.
+  `WHERE TenantId = current tenant` to every query; PostgreSQL row-level security is a second guard (migration `TenantRowSecurity`).
+  The API sets `app.tenant_id` on each connection. Not covered, because they are read before a business is chosen: tenants, users, memberships, invitations, refresh_tokens, password_resets.
 - **Users** sign up, create a business (trial), and invite staff by email. One user can belong to several businesses.
-- **Roles per business:** Owner, Manager, CFO (final approval), Accountant, Staff, PRO. Permissions are checked in the API, never only in the UI.
+- **Roles per business:** Owner, Manager, CFO (final approval), Accountant, Staff, PRO. Permissions are checked in the API, never only in the UI. The session check reads user, membership, role and plan from the database on every request; the token only says who and which business.
 - **Plans:** Basic and Full. A plan is a list of enabled modules; the API refuses calls to modules not in the plan.
 - **Super admin** (you): list businesses, activate/extend/suspend, change plan, see usage. Manual billing lives here.
-- **Audit log:** who created/changed/deleted every money record.
+- **Approved entries:** while a business uses approvals, an entry with the final approval is changed, rejected or deleted only by the owner or CFO, and one with the first approval only by a manager, the owner or the CFO. An invoice follows its entries. Finishing the work stays possible. Controlled reopening is planned (P04).
+- **Profit** is sent only to the owner, manager, CFO and accountant.
+- **Audit log:** who created/changed/deleted every money record, plus access and plan changes. The database only allows adding rows. Known holes: approve-all (GAP-014) and settings (GAP-023).
 - **Numbering** (INV, QUO, PAY, BILL, ADJ, ENQ) per business, with row locks so two users never get the same number.
 
 ## Modules (same as the offline Full edition)
@@ -49,7 +55,7 @@ probookz-saas/
 | Overview | Dashboard & alerts, My reminders, My leave, Business Hub |
 | Sales | Enquiries, Quotations, Invoices (VAT inclusive/exclusive, packages, credit limits) |
 | Daily work | Quick entry, Bulk entry, Work items (typing-centre board), Data pool + approvals |
-| Customers | Customer portal (real logins/private links online), Companies & employees with documents, Expiry reports, Document tracker |
+| Customers | Customer portal (planned, SC-01), Companies & employees with documents, Expiry reports, Document tracker |
 | Money | Payments & allocations, Receipts, Expenses (input VAT), Credit cards & statements, Reconciliation & adjustments, Bank statement import/matching, Loans |
 | Reports | Customers, Agents, Cash book, Staff, Profit & loss, VAT returns, Staff commission (referral groups) |
 | Office | Licences & renewals, Rent contracts, Recurring bills, Cheques in/out, HR (staff file, leave, attendance, payroll, WPS SIF, payslips, gratuity), Staff reminders, Partners |
@@ -57,13 +63,13 @@ probookz-saas/
 
 ## Core tables (PostgreSQL)
 
-tenants, subscriptions, users, memberships (user × tenant × role), invitations, audit_log, number_series,
-settings, staff, departments, agents, customers, cash_books, owners, packages, package_steps,
+tenants, users, memberships (user × tenant × role), invitations, password_resets, refresh_tokens, audit_logs, number_series,
+settings, staff, departments, agents, customers, cash_books, owners, packages (steps as JSON),
 records (entries + invoice lines), invoices, invoice_lines, payments, payment_allocations, expenses,
-adjustments, reconciliations, enquiries, companies, company_employees, documents, tracked_documents, tracked_moves,
+adjustments, reconciliations, enquiries, companies, company_employees, entity_documents, tracked_documents (moves as JSON),
 card_statements, loan_details, bank_lines, cheques_in, cheques_out, office_documents, renewals, rents, bills,
-leave, attendance, payroll_runs, payroll_lines, reminders, staff_reminders, staff_reminder_replies,
-referral_groups, referral_group_customers, vat_returns, hub_services, hub_contacts, files.
+leave, attendance, payroll_runs, payroll_lines, reminders, staff_reminders (replies as JSON),
+referral_groups, vat_returns, hub_services, hub_contacts, files.
 
 Money is `numeric(14,2)`, dates are `date`, timestamps `timestamptz`. Soft-delete for money records.
 
@@ -83,8 +89,7 @@ figures as expected values (e.g. Al Noor 1,992.50; Amer payable 2,200; ADCB Visa
 ## API conventions
 
 REST under `/api/v1/{module}`; JSON; JWT access token (15 min) + refresh token (httpOnly cookie);
-paging, filtering and sorting on every list; validation errors as RFC 7807 problem details;
-OpenAPI spec generates the typed React client.
+errors as `{ "error": "text", "code": "..." }`. Planned, not built: paging and sorting on every list, a React client generated from OpenAPI.
 
 ## Build stages (all delivered before launch)
 
@@ -92,6 +97,6 @@ OpenAPI spec generates the typed React client.
 2. Sales & daily work — invoices, quotations, quick/bulk entry, work items, data pool, approvals
 3. Money — payments, expenses, cards, reconciliation, statements, loans
 4. Customers — companies, employees, documents, expiry, tracker, portal
-5. Reports — all seven reports + print/PDF + Excel export
+5. Reports — all seven reports + print (Excel export is planned)
 6. Office & HR — office, cheques, HR, payroll, WPS, partners, reminders, hub
 7. Hardening — audit log, tenant-isolation tests, backups, Azure deployment, data import from the offline JSON backup
