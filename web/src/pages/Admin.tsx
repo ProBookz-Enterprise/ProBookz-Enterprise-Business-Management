@@ -25,6 +25,8 @@ const SETTINGS_GROUPS: [string, string, FieldSpec[]][] = [
     { k: "defaultAgentFee", l: "Default agent fee", t: "number" }, { k: "defaultCommissionSettlement", l: "New agents: commission", t: "select", o: [["deducted", "Deducted"], ["deferred", "Paid later"]], req: true },
     { k: "expiryWarningDays", l: "Warn about expiry days before", t: "number", step: "1" },
     { k: "approvals", l: "New entries need approval (manager, then owner/CFO)", t: "check", wide: true },
+    { k: "twoPeople", l: t("set.twoPeople"), t: "check", wide: true },
+    { k: "creditWarnPercent", l: t("set.creditWarn"), t: "number", step: "1" },
     { k: "hideUnapproved", l: "Reports show approved entries only", t: "check", wide: true },
   ]],
   ["lists", "Lists", [

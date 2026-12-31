@@ -292,3 +292,17 @@ Owner decision (same as probookz.net migration 042): when the agent pays the gov
 - **Dates**: entry, saved, work finished, manager approval, final approval and rejection are separate. `Ledger.AsOf(day)` gives the books at the end of a day.
 - **Not decided yet** (supplied behaviour is kept): fixed commission on unfinished work, negative VAT, income by entry date or completion date.
 - **Reference cases** in `api/tests/ProBookz.Tests/Fixtures` are copied unchanged from the project documents. Finance has not signed them.
+
+## 16. P04 changes (entry, approvals and credit)
+
+- **Upgrade**: make a backup, then run the migration `SalesControls` (section 2). It adds two tables and new columns; no amount, balance or report changes. Going back turns closed quotations into cancelled ones and removes the saved batches and earlier versions.
+- **Bulk entry**: type, paste a block from Excel, or import a CSV with the template. The server checks every row first (`/bulk-entry/preview`, saves nothing). Rows with a problem and jobs that are already saved stay on the screen with the reason; the good ones can be saved alone. Up to 1,000 rows. `.xlsx` files are not read.
+- **Batches**: each save is kept with its file, rows and results. Archiving hides a batch and never touches entries. There is no delete.
+- **Approvals** (when switched on): pending, first approval (manager, owner, CFO), final approval (owner, CFO), which locks the entry for everybody. The owner or CFO reopens it with a reason; then both approvals are needed again. A change of money, date, customer, service, agent, staff or cash book after the first approval cancels it. Rejecting, reopening, deleting, cancelling and closing need a reason.
+- **Deciding many rows**: the screen sends exactly the chosen rows with their versions (`POST /records/review`, up to 1,000). If one of them changed, nothing is decided. `/records/approve-all` is gone.
+- **Two people** is a setting, off by default: when on, the two approvals must come from two people.
+- **Credit**: warning from a chosen percent of the limit (default 100), block or warning above it, and hold. A manager, the owner or the CFO may pass a limit, only the owner or CFO a hold, with a reason of at least 10 letters; it goes into the audit log.
+- **Quotations** can be closed as not accepted, with a reason, and opened again. If the VAT rate changed since the quotation, converting asks for a yes to the new total.
+- **Invoices** keep every earlier version. A rejected line stays on the document, struck through and not charged.
+- **Data pool**: 100 rows a page, totals for all rows found, 3 months, 12 months and all, entry date and job date, history of each entry.
+- **Not decided yet**: who approves, two people or one, credit thresholds and overrides (PB-Q14 to Q19, Q57, Q60, Q61). The above are provisional.

@@ -229,7 +229,7 @@ public class MoneySafetyTests(AppFixture app)
         const string changed = "Someone else changed this record";
         await Refused(c, "PUT", path, Edit(customer, charge: 300, version: Version(seen)), changed, 409);
         await Refused(c, "POST", path + "/approve", new { version = Version(seen) }, changed, 409); // approving figures that are gone
-        await Refused(c, "POST", path + "/reject", new { reason = "x", version = Version(seen) }, changed, 409);
+        await Refused(c, "POST", path + "/reject", new { reason = "Wrong price", version = Version(seen) }, changed, 409);
         await c.Ok("POST", path + "/approve", new { version = Version((await Records(c)).Single()) });
         Assert.Equal(200, await Owes(c, customer));
 
@@ -289,7 +289,7 @@ public class MoneySafetyTests(AppFixture app)
         var row = Id((await Records(c))[0]);
         await Refused(c, "PUT", "/records/" + row, Edit(customer, charge: 250), over);
         await c.Ok("PUT", "/records/" + row, Edit(customer, charge: 150));
-        await c.Ok("POST", $"/records/{row}/reject", new { reason = "x" });
+        await c.Ok("POST", $"/records/{row}/reject", new { reason = "Wrong price" });
         var inv = await c.Create("/invoices", Doc(customer, service: 100, vat: false));
         await Refused(c, "PUT", "/invoices/" + inv, Doc(customer, service: 250, vat: false), over);
         await Refused(c, "POST", $"/records/{row}/restore", null, over);
@@ -336,7 +336,10 @@ public class MoneySafetyTests(AppFixture app)
         Assert.Equal(("Old name", "TRN-OLD"), (page.GetProperty("billTo").GetProperty("name").GetString(), page.GetProperty("billTo").GetProperty("vatTrn").GetString()));
 
         // a new invoice, also one made from an old quotation, uses today's rate and details
-        var made = await c.Ok("POST", $"/invoices/{quote}/convert");
+        // ...and because the total is not the one the customer accepted, somebody has to confirm it
+        await Refused(c, "POST", $"/invoices/{quote}/convert", null, "the invoice would be 110.00");
+        Assert.Equal(1, await Count(c, "/invoices"));
+        var made = await c.Ok("POST", $"/invoices/{quote}/convert", new { acceptTotal = 110 });
         Assert.Equal((110m, "New name"), (Num(made, "total"), made.GetProperty("billToName").GetString()));
 
         // a document from before P03 has no saved details and shows the present ones, as it did
@@ -388,7 +391,7 @@ public class MoneySafetyTests(AppFixture app)
         await Refused(c, "POST", path + "/restore", null, "Only a rejected entry");
 
         var inv = await c.Create("/invoices", Doc(customer, 500));
-        await c.Ok("POST", $"/invoices/{inv}/void");
+        await c.Ok("POST", $"/invoices/{inv}/void", new { reason = "Wrong customer" });
         Assert.Equal(posted, await Books());
         await Refused(c, "POST", $"/invoices/{inv}/void", null, "Already cancelled");
         Assert.Equal(605m, Num((await c.Ok("GET", "/invoices/" + inv)).GetProperty("invoice"), "total")); // the document can still be opened
@@ -427,19 +430,18 @@ public class MoneySafetyTests(AppFixture app)
         var later = await c.Ok("GET", $"/reports/finance-check?from={day(19)}&to={Today}");
         Assert.Equal((0m, 100m), (Num(later.GetProperty("income"), "byEntryDate"), Num(later.GetProperty("income"), "byCompletionDate")));
 
-        await c.Ok("POST", "/records/" + path[12..] + "/reject", new { reason = "x" });
+        await c.Ok("POST", "/records/" + path[12..] + "/reject", new { reason = "Wrong price" });
         await Refused(c, "POST", path, work("reopen"), "was rejected");
     }
 
     [DbFact]
-    public async Task Approve_all_writes_who_and_when()
+    public async Task Approving_together_writes_who_and_when()
     {
         var c = await app.Business();
         await Approvals(c);
         var customer = await c.Create("/customers", new { name = "Customer" });
         await c.Ok("POST", "/bulk-entry", new[] { Row(customer), Row(customer) });
-        await c.Ok("POST", "/records/approve-all", new { step = "manager" });
-        await c.Ok("POST", "/records/approve-all", new { step = "final" });
+        foreach (var step in new[] { "manager", "final" }) await c.Ok("POST", "/records/review", new { step, rows = (await Records(c)).Select(r => new { id = Id(r), version = Version(r) }) });
         await using var db = AppFixture.Context(app.AppDb, c.TenantId);
         foreach (var r in await db.Records.ToListAsync())
             Assert.Equal((c.UserId, c.UserId, true, true), (r.ManagerApprovedBy, r.FinalApprovedBy, r.ManagerApprovedAt != null, r.FinalApprovedAt != null));
@@ -452,7 +454,7 @@ public class MoneySafetyTests(AppFixture app)
         await Approvals(c);
         var customer = await c.Create("/customers", new { name = "Customer" });
         await c.Ok("POST", $"/invoices/{await c.Create("/invoices", Doc(customer, kind: "quotation"))}/convert");
-        await c.Ok("POST", "/records/approve-all", new { step = "manager" });
+        await c.Ok("POST", "/records/review", new { step = "manager", rows = (await Records(c)).Select(r => new { id = Id(r), version = Version(r) }) });
         var backup = await c.Text("/data/export");
         Assert.DoesNotContain("rowVersion", backup);
         var fresh = await app.Business("Fresh");

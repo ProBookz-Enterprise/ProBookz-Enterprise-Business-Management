@@ -27,7 +27,7 @@ export interface Session {
 }
 
 export class ApiError extends Error {
-  constructor(message: string, public status: number, public code?: string) { super(message); }
+  constructor(message: string, public status: number, public code?: string, public value?: number) { super(message); }
 }
 
 export function setSessionListener(fn: (s: Session | null) => void) { onSession = fn; }
@@ -78,11 +78,11 @@ export async function request<T = unknown>(method: string, path: string, body?: 
   if (r.status === 204) return undefined as T;
   const type = r.headers.get("content-type") ?? "";
   if (!r.ok) {
-    let msg = t("err.status", { status: r.status }), code: string | undefined;
-    if (type.includes("json")) { const j = await r.json().catch(() => null); msg = j?.error ?? j?.title ?? msg; code = j?.code; }
+    let msg = t("err.status", { status: r.status }), code: string | undefined, value: number | undefined;
+    if (type.includes("json")) { const j = await r.json().catch(() => null); msg = j?.error ?? j?.title ?? msg; code = j?.code; value = j?.value ?? undefined; }
     // access was removed, or the plan or status changed: get the real session, so the screen shows it
     if ((code === "no_business" || code === "read_only") && tenantId === startedIn && startedIn) void refresh().catch(() => {});
-    throw new ApiError(msg, r.status, code);
+    throw new ApiError(msg, r.status, code, value);
   }
   return (type.includes("json") ? r.json() : r.text()) as Promise<T>;
 }
@@ -111,7 +111,9 @@ export const api = {
   get: <T = unknown>(p: string) => request<T>("GET", p),
   post: <T = unknown>(p: string, b?: unknown) => post<T>(p, b ?? {}),
   put: <T = unknown>(p: string, b: unknown) => request<T>("PUT", p, b),
-  del: <T = unknown>(p: string) => request<T>("DELETE", p),
+  del: <T = unknown>(p: string, b?: unknown) => request<T>("DELETE", p, b),
+  /** a question that saves nothing, so it needs no key */
+  ask: <T = unknown>(p: string, b: unknown) => request<T>("POST", p, b),
   /** multipart upload — the browser sets the boundary header itself */
   upload: <T = unknown>(p: string, form: FormData) => request<T>("POST", p, form),
   refresh,

@@ -86,6 +86,13 @@ input[type="checkbox"] { width: 16px; height: 16px; }
 .lines td { padding: 4px; } .lines input { width: 100%; }
 .lines .w-desc { min-width: 220px; } .lines .w-num { width: 110px; min-width: 88px; }
 
+.bulk td { padding: 2px 3px; } .bulk input, .bulk select { padding: 5px 6px; } .bulk select { max-width: 150px; } .bulk tr.bad td { background: #fdf3f2; } .bulk tr.again td { background: #fff9ec; }
+.bulk tr:has(+ .why) td { border-bottom: none; } .bulk .why td { padding: 0 6px 6px; white-space: normal; } .bulk .why div { position: sticky; inset-inline-start: 34px; width: fit-content; max-width: min(900px, 75vw); }
+.btn2[aria-pressed="true"] { background: #e6effa; border-color: var(--brand2); font-weight: 600; } .nowrap { white-space: nowrap; }
+.pager { justify-content: space-between; margin: 10px 0; }
+.sel { position: sticky; bottom: 0; background: #eef5fc; border: 1px solid #cfe2f5; border-radius: 8px; padding: 8px 12px; margin-top: 10px; }
+.struck td { text-decoration: line-through; color: var(--mut); } .struck td .badge { text-decoration: none; display: inline-block; }
+
 /* auth pages */
 .auth { min-height: 100vh; display: grid; place-items: center; padding: 20px; }
 .auth .card { width: 100%; max-width: 420px; }
@@ -97,7 +104,7 @@ input[type="checkbox"] { width: 16px; height: 16px; }
 .toast.ok { background: var(--green); } .toast.err { background: var(--red); }
 
 /* print: invoices, statements, payslips */
-.doc { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 28px; max-width: 900px; }
+.doc { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 28px; max-width: 900px; overflow-x: auto; }
 .doc-head { display: flex; justify-content: space-between; gap: 20px; border-bottom: 2px solid var(--brand); padding-bottom: 12px; margin-bottom: 14px; }
 .doc-title { font-size: 24px; font-weight: 700; color: var(--brand); text-transform: uppercase; }
 .totals { margin-inline-start: auto; width: 320px; } .totals td { border: none; padding: 3px 8px; } .totals tr.grand td { font-weight: 700; border-top: 2px solid var(--ink); }
@@ -114,8 +121,9 @@ input[type="checkbox"] { width: 16px; height: 16px; }
   .cols2 { grid-template-columns: 1fr; }
 }
 @media print {
+  .doc thead { display: table-header-group; } .doc tr, .doc p { break-inside: avoid; } .doc .totals { break-inside: avoid; }
   .side, .top, .noprint, .banner, .toasts { display: none !important; }
-  .shell { display: block; } .page { padding: 0; } .card, .doc { border: none; padding: 0; }
+  .doc { overflow: visible; max-width: none; } .shell { display: block; } .page { padding: 0; } .card, .doc { border: none; padding: 0; }
   body { background: #fff; }
 }
 

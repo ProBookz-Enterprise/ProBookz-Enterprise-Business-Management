@@ -72,6 +72,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
     public DbSet<Record> Records => Set<Record>();
     public DbSet<Invoice> Invoices => Set<Invoice>();
     public DbSet<InvoiceLine> InvoiceLines => Set<InvoiceLine>();
+    public DbSet<InvoiceVersion> InvoiceVersions => Set<InvoiceVersion>();
+    public DbSet<EntryBatch> EntryBatches => Set<EntryBatch>();
     public DbSet<Enquiry> Enquiries => Set<Enquiry>();
     public DbSet<Payment> Payments => Set<Payment>();
     public DbSet<PaymentAllocation> PaymentAllocations => Set<PaymentAllocation>();
@@ -158,6 +160,13 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
         b.Entity<Payment>().HasMany(p => p.Allocations).WithOne().HasForeignKey(a => a.PaymentId).OnDelete(DeleteBehavior.Cascade);
 
         b.Entity<Invoice>().HasIndex(i => new { i.TenantId, i.QuoteClaimId }).IsUnique().HasFilter("quote_claim_id IS NOT NULL").HasDatabaseName("ix_invoices_one_per_quotation");
+        b.Entity<TenantSettings>().Property(x => x.CreditWarnPercent).HasDefaultValue(100);
+        b.Entity<InvoiceVersion>().Property(x => x.Snapshot).HasColumnType("jsonb");
+        b.Entity<InvoiceVersion>().HasIndex(x => new { x.TenantId, x.InvoiceId, x.Revision }).IsUnique();
+        b.Entity<EntryBatch>().OwnsMany(x => x.Rows, o => o.ToJson());
+        b.Entity<EntryBatch>().HasIndex(x => new { x.TenantId, x.No }).IsUnique();
+        b.Entity<Record>().HasIndex(r => new { r.TenantId, r.BatchId });
+        b.Entity<AuditLog>().HasIndex(x => new { x.TenantId, x.EntityId });
         b.Entity<SavedRequest>().HasIndex(x => new { x.TenantId, x.Key }).IsUnique();
         b.Entity<SavedRequest>().HasIndex(x => new { x.TenantId, x.CreatedAt });
         foreach (var et in b.Model.GetEntityTypes().Where(t => typeof(IVersioned).IsAssignableFrom(t.ClrType)).ToList())

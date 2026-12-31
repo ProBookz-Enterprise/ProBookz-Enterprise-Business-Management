@@ -47,10 +47,12 @@ public class Record : TenantEntity, ISoftDelete, IVersioned
     public Guid? FinalApprovedBy { get; set; }
     public DateTimeOffset? RejectedAt { get; set; }
     public Guid? RejectedBy { get; set; }
+    /// <summary>The bulk entry save that made this row.</summary>
+    public Guid? BatchId { get; set; }
     public DateTimeOffset? DeletedAt { get; set; }
     public uint RowVersion { get; set; }
 
-    // ---------- states: pending → manager_approved → cfo_approved; rejected from any of them; restored = back to the start ----------
+    // ---------- states: pending → manager_approved → cfo_approved (locked); rejected from any of them; restored or reopened = back to the start ----------
 
     /// <summary>One step further: first the manager's approval, then the final one.</summary>
     public void Approve(Guid? user, DateTimeOffset now)
@@ -67,6 +69,13 @@ public class Record : TenantEntity, ISoftDelete, IVersioned
     {
         (Status, RejectReason, RejectedAt, RejectedBy) = (status, "", null, null);
         (ManagerApprovedAt, ManagerApprovedBy, FinalApprovedAt, FinalApprovedBy) = (null, null, null, null);
+    }
+
+    /// <summary>Unlocks an approved entry for a correction. Both approvals must be given again.</summary>
+    public void Reopen()
+    {
+        if (Status is not (RecordStatus.ManagerApproved or RecordStatus.CfoApproved)) throw new InvalidOperationException("Nothing to reopen.");
+        Restore(RecordStatus.Pending);
     }
 
     public Record Copy() => (Record)MemberwiseClone();
@@ -105,6 +114,10 @@ public class Invoice : TenantEntity, ISoftDelete, IVersioned
     /// <summary>Goes up with every edit. 0 = never edited since P03.</summary>
     public int Revision { get; set; }
     public DateTimeOffset? VoidedAt { get; set; }
+    /// <summary>When a quotation was closed without an invoice.</summary>
+    public DateTimeOffset? ClosedAt { get; set; }
+    /// <summary>Why the document was cancelled or closed.</summary>
+    public string StatusReason { get; set; } = "";
     public DateTimeOffset? DeletedAt { get; set; }
     public uint RowVersion { get; set; }
     public List<InvoiceLine> Lines { get; set; } = [];
@@ -123,8 +136,66 @@ public class InvoiceLine : TenantEntity
     /// <summary>Net of VAT.</summary>
     public decimal Discount { get; set; }
     public decimal Vat { get; set; }
+    /// <summary>When the customer's document (visa, licence) expires.</summary>
     public DateOnly? ExpiryDate { get; set; }
+    /// <summary>When our work must be finished. Not the same as the expiry and not the day it was finished.</summary>
     public DateOnly? DueDate { get; set; }
+    /// <summary>The employee of the customer's company this line is for.</summary>
+    public Guid? BeneficiaryId { get; set; }
+}
+
+/// <summary>A document as it was before an edit. Written once, never changed.</summary>
+public class InvoiceVersion : TenantEntity
+{
+    public Guid InvoiceId { get; set; }
+    /// <summary>The revision this copy shows; 0 = as first issued.</summary>
+    public int Revision { get; set; }
+    /// <summary>JSON of the document with its lines and totals.</summary>
+    public string Snapshot { get; set; } = "{}";
+    /// <summary>Why it was replaced.</summary>
+    public string Reason { get; set; } = "";
+    public Guid? SavedBy { get; set; }
+    public string SavedByName { get; set; } = "";
+}
+
+/// <summary>
+/// One save of bulk entry: what was sent and what happened to every row. It can be archived, never deleted, and archiving does not touch
+/// the entries: money is taken back only by rejecting them with a reason.
+/// </summary>
+public class EntryBatch : TenantEntity, IArchivable
+{
+    public string No { get; set; } = "";
+    /// <summary>File name, or empty for typed rows.</summary>
+    public string Name { get; set; } = "";
+    /// <summary>typed | file</summary>
+    public string Source { get; set; } = "typed";
+    /// <summary>The imported file exactly as it was, for downloading.</summary>
+    public string Original { get; set; } = "";
+    public int Received { get; set; }
+    public int Saved { get; set; }
+    public Guid? SavedBy { get; set; }
+    public string SavedByName { get; set; } = "";
+    public DateTimeOffset? ArchivedAt { get; set; }
+    public string ArchiveReason { get; set; } = "";
+    public List<EntryBatchRow> Rows { get; set; } = [];
+}
+
+public class EntryBatchRow
+{
+    public int Row { get; set; }
+    /// <summary>saved | error | repeat</summary>
+    public string State { get; set; } = "";
+    public string TxnNo { get; set; } = "";
+    public string Problem { get; set; } = "";
+    public string Date { get; set; } = "";
+    public string Customer { get; set; } = "";
+    public string Service { get; set; } = "";
+    public string ApplicationNo { get; set; } = "";
+    public decimal Amount { get; set; }
+    public decimal ServiceCharge { get; set; }
+    public decimal Discount { get; set; }
+    public decimal Commission { get; set; }
+    public decimal AgentFee { get; set; }
 }
 
 public class Enquiry : TenantEntity

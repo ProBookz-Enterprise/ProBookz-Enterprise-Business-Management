@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Session } from "./api";
 import { t } from "./i18n";
+import { AskHost } from "./ask";
 import { Toasts, daysUntil, fmtDate, invalidateLookups, useAuth, useLookupsFailed, useRoute, type Route } from "./lib";
 import { NEW_ITEMS, menuFor, ruleFor, type Rule } from "./nav";
 import { Palette } from "./Palette";
 import { Page } from "./ui";
 import { AcceptInvite, Login, Register, ResetPassword } from "./pages/Auth";
 import { Dashboard } from "./pages/Dashboard";
-import { BulkEntry, DataPool, InvoiceForm, InvoiceList, InvoiceView, QuickEntry, WorkItems } from "./pages/Sales";
+import { BulkEntry } from "./pages/Bulk";
+import { DataPool } from "./pages/DataPool";
+import { InvoiceForm, InvoiceList, InvoiceView, QuickEntry, WorkItems } from "./pages/Sales";
 import { Adjustments, BankImport, Cards, CashBookStatement, CashBooks, Expenses, Loans, Payments, Receipt } from "./pages/Money";
 import { AgentStatement, Agents, Commission, CustomerStatement, Customers, Expiry, Partners, ProfitLoss, Receivables, StaffReport, Vat } from "./pages/Reports";
 import { Companies, Employees, Office, Tracker } from "./pages/Office";
@@ -182,6 +185,7 @@ function Shell({ session, route }: { session: Session; route: Route }) {
       </div>
       {palette && <Palette mode={palette} onClose={() => setPalette(null)} />}
       <Toasts />
+      <AskHost />
     </div>
   );
 }

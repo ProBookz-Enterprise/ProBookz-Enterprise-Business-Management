@@ -315,7 +315,7 @@ public class AccessTests(AppFixture app)
             ("/dashboard", all), ("/lookups", all), ("/settings", all), ("/alerts", all), ("/work-items", all), ("/reminders", all), ("/staff-reminders", all), ("/staff", all),
             ("/hr/staff-overview", all), ("/hr/leave", all), ("/hr/attendance?month=2026-12", all), ("/me/payslips", all), ("/companies", all), ("/company-employees", all),
             ("/entity-documents", all), ("/tracked-documents", all), ("/hub-services", all), ("/hub-contacts", all), ("/reports/expiry", all), ("/search?q=ab", all),
-            ("/records", office), ("/invoices", office), ("/customers", office), ("/agents", office), ("/enquiries", office), ("/packages", all), ("/cash-books", office), ("/cash-books/summary", office),
+            ("/records", office), ("/records/page", office), ("/records/review-set?step=manager", managers), ("/bulk-entry/batches", office), ("/invoices/export", office), ("/invoices", office), ("/customers", office), ("/agents", office), ("/enquiries", office), ("/packages", all), ("/cash-books", office), ("/cash-books/summary", office),
             ("/payments", office), ("/expenses", office), ("/reports/customers", office), ("/reports/receivables", office), ("/reports/agents", office), ("/reports/staff", office),
             ("/cards", office), ("/loans", office), ("/office-documents", office), ("/rents", office), ("/bills", office), ("/cheques-in", office), ("/cheques-out", office), ("/office/overview", office),
             ("/adjustments", finance), ("/reconciliations", finance), ("/bank-lines?cashBookId=" + (await owner.Ok("GET", "/cash-books"))[0].GetProperty("id").GetGuid(), finance), ("/referral-groups", finance), ("/reports/profit-loss", finance), ("/reports/finance-check", finance), ("/reports/commission", finance),
@@ -376,9 +376,9 @@ public class AccessTests(AppFixture app)
         Assert.Contains("321", st); Assert.DoesNotContain("Colleague", st);
     }
 
-    /// <summary>GAP-012: while the business uses approvals, an approved entry is changed only by a role that can give that approval.</summary>
+    /// <summary>GAP-012: while the business uses approvals, a change after the first approval cancels it, and the final approval locks the entry until the owner or CFO reopens it.</summary>
     [DbFact]
-    public async Task Approved_entries_can_only_be_changed_by_who_may_approve()
+    public async Task Approved_entries_are_protected_and_reopened_with_a_reason()
     {
         var owner = await app.Business();
         var cfo = await app.Member(owner, "cfo"); var manager = await app.Member(owner, "manager");
@@ -407,26 +407,32 @@ public class AccessTests(AppFixture app)
         Assert.Equal(400, await staff.Status("PUT", path, Edit(22)));
         Assert.Equal(400, await accountant.Status("PUT", path, Edit(22)));
         Assert.Equal(200, await manager.Status("PUT", path, Edit(23)));
+        Assert.Equal("pending 23", await State(id)); // the approval was for 21, not for 23
 
+        Assert.Equal(200, await manager.Status("POST", path + "/approve"));
         Assert.Equal(200, await cfo.Status("POST", path + "/approve"));
-        foreach (var c in new[] { staff, accountant, manager }) Assert.Equal(400, await c.Status("PUT", path, Edit(24)));
+        foreach (var c in new[] { staff, accountant, manager, cfo, owner }) Assert.Equal(400, await c.Status("PUT", path, Edit(24)));
         Assert.Equal(403, await pro.Status("PUT", path, Edit(24)));
-        Assert.Equal(400, await manager.Status("POST", path + "/reject", new { reason = "x" }));
+        Assert.Equal(400, await manager.Status("POST", path + "/reject", new { reason = "Wrong price" }));
         Assert.Equal(400, await manager.Status("POST", path + "/restore"));
-        Assert.Equal(400, await manager.Status("DELETE", path));
+        foreach (var c in new[] { manager, owner }) Assert.Equal(400, await c.Status("DELETE", path, new { reason = "Wrong price" }));
         Assert.Equal("cfo_approved 23", await State(id));
-        Assert.Equal(200, await cfo.Status("PUT", path, Edit(25)));
-        Assert.Equal("cfo_approved 25", await State(id));
+        Assert.Equal(403, await staff.Status("POST", path + "/reopen", new { reason = "Wrong price" }));
+        Assert.Equal(400, await manager.Status("POST", path + "/reopen", new { reason = "Wrong price" }));
+        Assert.Equal(400, await cfo.Status("POST", path + "/reopen", new { reason = " " }));
+        Assert.Equal(200, await cfo.Status("POST", path + "/reopen", new { reason = "Wrong price" }));
+        Assert.Equal(200, await staff.Status("PUT", path, Edit(25)));
+        Assert.Equal("pending 25", await State(id));
 
         // an invoice is protected by its approved entries; finishing the work stays possible
         var inv = await staff.Create("/invoices", Invoice(cust));
         var work = (await owner.Ok("GET", "/invoices/" + inv)).GetProperty("records")[0].GetProperty("id").GetGuid();
         await owner.Ok("POST", $"/records/{work}/approve"); await owner.Ok("POST", $"/records/{work}/approve");
         Assert.Equal(400, await staff.Status("PUT", "/invoices/" + inv, Invoice(cust)));
-        Assert.Equal(400, await manager.Status("POST", $"/invoices/{inv}/void"));
+        Assert.Equal(400, await manager.Status("POST", $"/invoices/{inv}/void", new { reason = "Wrong customer" }));
         Assert.Equal(400, await pro.Status("POST", "/work-items/" + work, new { agentCommission = 5, agentFee = 0, action = "save" }));
         Assert.Equal(200, await pro.Status("POST", "/work-items/" + work, new { agentCommission = 0, agentFee = 0, action = "complete" }));
-        Assert.Equal(204, await owner.Status("POST", $"/invoices/{inv}/void"));
+        Assert.Equal(204, await owner.Status("POST", $"/invoices/{inv}/void", new { reason = "Wrong customer" }));
 
         // without approvals every new entry is final at once, so the rule must not stop daily work
         Assert.Equal(200, await Approvals(cfo, false));

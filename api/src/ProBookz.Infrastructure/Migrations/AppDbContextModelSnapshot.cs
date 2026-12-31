@@ -256,6 +256,9 @@ namespace ProBookz.Infrastructure.Migrations
                     b.HasIndex("TenantId")
                         .HasDatabaseName("ix_audit_logs_tenant_id");
 
+                    b.HasIndex("TenantId", "EntityId")
+                        .HasDatabaseName("ix_audit_logs_tenant_id_entity_id");
+
                     b.ToTable("audit_logs", (string)null);
                 });
 
@@ -1114,6 +1117,80 @@ namespace ProBookz.Infrastructure.Migrations
                     b.ToTable("entity_documents", (string)null);
                 });
 
+            modelBuilder.Entity("ProBookz.Domain.Entities.EntryBatch", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("ArchiveReason")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("archive_reason");
+
+                    b.Property<DateTimeOffset?>("ArchivedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("archived_at");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("name");
+
+                    b.Property<string>("No")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("no");
+
+                    b.Property<string>("Original")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("original");
+
+                    b.Property<int>("Received")
+                        .HasColumnType("integer")
+                        .HasColumnName("received");
+
+                    b.Property<int>("Saved")
+                        .HasColumnType("integer")
+                        .HasColumnName("saved");
+
+                    b.Property<Guid?>("SavedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("saved_by");
+
+                    b.Property<string>("SavedByName")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("saved_by_name");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("source");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_entry_batches");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("ix_entry_batches_tenant_id");
+
+                    b.HasIndex("TenantId", "No")
+                        .IsUnique()
+                        .HasDatabaseName("ix_entry_batches_tenant_id_no");
+
+                    b.ToTable("entry_batches", (string)null);
+                });
+
             modelBuilder.Entity("ProBookz.Domain.Entities.Expense", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1463,6 +1540,10 @@ namespace ProBookz.Infrastructure.Migrations
                         .HasColumnType("text")
                         .HasColumnName("bill_to_trn");
 
+                    b.Property<DateTimeOffset?>("ClosedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("closed_at");
+
                     b.Property<Guid?>("ConvertedToId")
                         .HasColumnType("uuid")
                         .HasColumnName("converted_to_id");
@@ -1552,6 +1633,11 @@ namespace ProBookz.Infrastructure.Migrations
                         .HasColumnType("text")
                         .HasColumnName("status");
 
+                    b.Property<string>("StatusReason")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("status_reason");
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
@@ -1618,6 +1704,10 @@ namespace ProBookz.Infrastructure.Migrations
                         .HasColumnType("text")
                         .HasColumnName("application_no");
 
+                    b.Property<Guid?>("BeneficiaryId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("beneficiary_id");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -1682,6 +1772,61 @@ namespace ProBookz.Infrastructure.Migrations
                         .HasDatabaseName("ix_invoice_lines_tenant_id");
 
                     b.ToTable("invoice_lines", (string)null);
+                });
+
+            modelBuilder.Entity("ProBookz.Domain.Entities.InvoiceVersion", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("InvoiceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("invoice_id");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("reason");
+
+                    b.Property<int>("Revision")
+                        .HasColumnType("integer")
+                        .HasColumnName("revision");
+
+                    b.Property<Guid?>("SavedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("saved_by");
+
+                    b.Property<string>("SavedByName")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("saved_by_name");
+
+                    b.Property<string>("Snapshot")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("snapshot");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_invoice_versions");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("ix_invoice_versions_tenant_id");
+
+                    b.HasIndex("TenantId", "InvoiceId", "Revision")
+                        .IsUnique()
+                        .HasDatabaseName("ix_invoice_versions_tenant_id_invoice_id_revision");
+
+                    b.ToTable("invoice_versions", (string)null);
                 });
 
             modelBuilder.Entity("ProBookz.Domain.Entities.Leave", b =>
@@ -2538,6 +2683,10 @@ namespace ProBookz.Infrastructure.Migrations
                         .HasColumnType("text")
                         .HasColumnName("application_no");
 
+                    b.Property<Guid?>("BatchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("batch_id");
+
                     b.Property<Guid?>("BeneficiaryId")
                         .HasColumnType("uuid")
                         .HasColumnName("beneficiary_id");
@@ -2684,6 +2833,9 @@ namespace ProBookz.Infrastructure.Migrations
 
                     b.HasIndex("TenantId", "AgentId")
                         .HasDatabaseName("ix_records_tenant_id_agent_id");
+
+                    b.HasIndex("TenantId", "BatchId")
+                        .HasDatabaseName("ix_records_tenant_id_batch_id");
 
                     b.HasIndex("TenantId", "CashBookId")
                         .HasDatabaseName("ix_records_tenant_id_cash_book_id");
@@ -3755,6 +3907,12 @@ namespace ProBookz.Infrastructure.Migrations
                         .HasColumnType("text[]")
                         .HasColumnName("company_doc_types");
 
+                    b.Property<int>("CreditWarnPercent")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(100)
+                        .HasColumnName("credit_warn_percent");
+
                     b.Property<string>("Currency")
                         .IsRequired()
                         .HasColumnType("text")
@@ -3913,6 +4071,10 @@ namespace ProBookz.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("trn");
+
+                    b.Property<bool>("TwoPeople")
+                        .HasColumnType("boolean")
+                        .HasColumnName("two_people");
 
                     b.Property<bool>("VatInclusive")
                         .HasColumnType("boolean")
@@ -4123,6 +4285,69 @@ namespace ProBookz.Infrastructure.Migrations
                         .HasDatabaseName("ix_vat_returns_tenant_id_period_end");
 
                     b.ToTable("vat_returns", (string)null);
+                });
+
+            modelBuilder.Entity("ProBookz.Domain.Entities.EntryBatch", b =>
+                {
+                    b.OwnsMany("ProBookz.Domain.Entities.EntryBatchRow", "Rows", b1 =>
+                        {
+                            b1.Property<Guid>("EntryBatchId");
+
+                            b1.Property<int>("__synthesizedOrdinal")
+                                .ValueGeneratedOnAdd();
+
+                            b1.Property<decimal>("AgentFee")
+                                .HasPrecision(14, 2);
+
+                            b1.Property<decimal>("Amount")
+                                .HasPrecision(14, 2);
+
+                            b1.Property<string>("ApplicationNo")
+                                .IsRequired();
+
+                            b1.Property<decimal>("Commission")
+                                .HasPrecision(14, 2);
+
+                            b1.Property<string>("Customer")
+                                .IsRequired();
+
+                            b1.Property<string>("Date")
+                                .IsRequired();
+
+                            b1.Property<decimal>("Discount")
+                                .HasPrecision(14, 2);
+
+                            b1.Property<string>("Problem")
+                                .IsRequired();
+
+                            b1.Property<int>("Row");
+
+                            b1.Property<string>("Service")
+                                .IsRequired();
+
+                            b1.Property<decimal>("ServiceCharge")
+                                .HasPrecision(14, 2);
+
+                            b1.Property<string>("State")
+                                .IsRequired();
+
+                            b1.Property<string>("TxnNo")
+                                .IsRequired();
+
+                            b1.HasKey("EntryBatchId", "__synthesizedOrdinal");
+
+                            b1.ToTable("entry_batches");
+
+                            b1
+                                .ToJson("rows")
+                                .HasColumnType("jsonb");
+
+                            b1.WithOwner()
+                                .HasForeignKey("EntryBatchId")
+                                .HasConstraintName("fk_entry_batches_entry_batches_entry_batch_id");
+                        });
+
+                    b.Navigation("Rows");
                 });
 
             modelBuilder.Entity("ProBookz.Domain.Entities.InvoiceLine", b =>

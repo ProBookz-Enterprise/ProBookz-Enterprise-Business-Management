@@ -27,7 +27,7 @@ public sealed class SettingsService(AppDbContext db, ITenantContext tenant)
     /// <summary>Settings that decide amounts, tax or who approves.</summary>
     public static readonly HashSet<string> Protected =
     [
-        "vatRate", "vatInclusive", "vatQuarterEndMonth", "claimInputVat", "currency", "trn", "approvals", "hideUnapproved", "autoRules", "bankName", "bankAccount", "iban",
+        "vatRate", "vatInclusive", "vatQuarterEndMonth", "claimInputVat", "currency", "trn", "approvals", "twoPeople", "creditWarnPercent", "hideUnapproved", "autoRules", "bankName", "bankAccount", "iban",
         "defaultServiceCharge", "defaultAgentCommission", "defaultAgentFee", "defaultCommissionSettlement",
     ];
     /// <summary>Not a setting the user edits here.</summary>
@@ -333,6 +333,7 @@ public sealed class SettingsService(AppDbContext db, ITenantContext tenant)
         Db.Require(s.BusinessName != "", "Enter the business name.");
         Db.Require(s.Prefixes.Values.All(p => p.Length <= 10), "Number prefixes can be up to 10 characters.");
         Db.Require(s.DefaultServiceCharge >= 0 && s.DefaultAgentCommission >= 0 && s.DefaultAgentFee >= 0, "Default amounts can't be negative.");
+        Db.Require(s.CreditWarnPercent is >= 1 and <= 100, "The credit warning must be between 1 and 100 percent of the limit.");
         Db.Require(s.DefaultCommissionSettlement is "deducted" or "deferred", "Choose how the commission of new agents is settled.");
         s.ServiceTypes = Clean(s.ServiceTypes); s.ExpenseCategories = Clean(s.ExpenseCategories);
         s.CompanyDocTypes = Clean(s.CompanyDocTypes); s.EmployeeDocTypes = Clean(s.EmployeeDocTypes);

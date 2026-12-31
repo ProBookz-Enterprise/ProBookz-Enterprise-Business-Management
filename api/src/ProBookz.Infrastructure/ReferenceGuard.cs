@@ -128,9 +128,10 @@ public static class ReferenceGuard
     {
         Record r => [Customer(r.CustomerId), Worker(r.StaffId), Book(r.CashBookId), Agent(r.AgentId), new(typeof(Invoice), r.InvoiceId, "invoice"),
             new(typeof(ServiceItem), r.ServiceItemId, "service"), new(typeof(CompanyEmployee), r.BeneficiaryId, "employee"), new(typeof(Representative), r.RepresentativeId, "PRO"),
-            new(typeof(InvoiceLine), r.InvoiceLineId, "invoice line")],
+            new(typeof(InvoiceLine), r.InvoiceLineId, "invoice line"), new(typeof(EntryBatch), r.BatchId, "bulk entry")],
         Invoice i => [Customer(i.CustomerId), Worker(i.StaffId), new(typeof(Enquiry), i.EnquiryId, "enquiry"), new(typeof(Invoice), i.FromQuoteId, "quotation"), new(typeof(Invoice), i.QuoteClaimId, "quotation"), new(typeof(Invoice), i.ConvertedToId, "invoice")],
-        InvoiceLine l => [new(typeof(Invoice), l.InvoiceId, "invoice")],
+        InvoiceLine l => [new(typeof(Invoice), l.InvoiceId, "invoice"), new(typeof(CompanyEmployee), l.BeneficiaryId, "employee")],
+        InvoiceVersion v => [new(typeof(Invoice), v.InvoiceId, "invoice")],
         PaymentAllocation a => [new(typeof(Payment), a.PaymentId, "payment")],
         Payment p => [Settle(p.FromType, p.FromId), Settle(p.ToType, p.ToId)],
         Expense e => [Settle(e.PaidFromType, e.PaidFromId), Settle(PartyType.Owner, e.OwnerId), Person(e.HrStaffId), Book(e.LoanId),

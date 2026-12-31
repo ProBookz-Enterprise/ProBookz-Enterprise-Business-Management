@@ -43,9 +43,9 @@ probookz-saas/
 - **Roles per business:** Owner, Manager, CFO (final approval), Accountant, Staff, PRO. Permissions are checked in the API, never only in the UI. The session check reads user, membership, role and plan from the database on every request; the token only says who and which business.
 - **Plans:** Basic and Full. A plan is a list of enabled modules; the API refuses calls to modules not in the plan.
 - **Super admin** (you): list businesses, activate/extend/suspend, change plan, see usage. Manual billing lives here.
-- **Approved entries:** while a business uses approvals, an entry with the final approval is changed, rejected or deleted only by the owner or CFO, and one with the first approval only by a manager, the owner or the CFO. An invoice follows its entries. Finishing the work stays possible. Controlled reopening is planned (P04).
+- **Approved entries:** while a business uses approvals, the final approval locks an entry for everybody; the owner or CFO reopens it with a reason, or rejects it. After the first approval only a manager, the owner or the CFO may change it, and a change of its facts cancels the approval. An invoice follows its entries. Finishing the work stays possible for everyone who does it.
 - **Profit** is sent only to the owner, manager, CFO and accountant.
-- **Audit log:** who created/changed/deleted every money record, plus access and plan changes. The database only allows adding rows. Known holes: approve-all (GAP-014) and settings (GAP-023).
+- **Audit log:** who created/changed/deleted every money record, plus access and plan changes. The database only allows adding rows.
 - **Numbering** (INV, QUO, PAY, BILL, ADJ, ENQ) per business, with row locks so two users never get the same number.
 
 ## Modules (same as the offline Full edition)
@@ -103,6 +103,13 @@ figures as expected values (e.g. Al Noor 1,992.50; Amer payable 2,200; ADCB Visa
 - `Db.LockBusinessAsync` makes settings, account lists (`LockAccounts` in `MapCrud`) and opening balances wait for each other. Take it before reading. Order of locks: business, then customer, then number series.
 - A settings revision holds from and to of each field. `SettingsService` applies it only while "from" is still the present value.
 - `Record.Approve/Reject/Restore` are the only state changes of an entry, with person and time.
+
+## Sales and approvals (P04)
+
+- `ApprovalRules` (pure) says which changes break an approval and what is locked; `EntryGuard` applies it in SaveChanges, so no route can skip it. `ReviewService` is the only way to decide many rows and takes ids with versions.
+- `BulkService` checks and saves with the same code: the preview runs it without saving. One batch is one transaction. A row of a file that can't be matched is sent as `unknown` and is an error of that row.
+- `InvoiceService` writes an `InvoiceVersion` before each edit. A trigger refuses every change of a version and deleting a batch.
+- `CreditService` holds the thresholds and who may pass them. The answer has a `code` (`credit_block`, `credit_hold`, `total_changed`), so that the web app can offer the next step.
 
 ## API conventions
 

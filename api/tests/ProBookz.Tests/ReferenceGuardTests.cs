@@ -18,6 +18,7 @@ public class ReferenceGuardTests
         "Adjustment.DecidedBy",
         "ServiceRule.DecidedBy", "OpeningBatch.SavedBy", "SettingsRevision.ProposedBy", "SettingsRevision.DecidedBy",
         "Record.ManagerApprovedBy", "Record.FinalApprovedBy", "Record.RejectedBy", "SavedRequest.UserId",
+        "InvoiceVersion.SavedBy", "EntryBatch.SavedBy",
     ];
 
     public static TheoryData<string, string> Columns()

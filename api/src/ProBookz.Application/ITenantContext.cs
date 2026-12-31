@@ -22,4 +22,10 @@ public sealed class FixedTenantContext(Guid tenantId, Guid? userId = null, strin
 }
 
 /// <summary>Thrown for business-rule failures; the API turns it into a 400 with the message.</summary>
-public sealed class BusinessRuleException(string message) : Exception(message);
+public sealed class BusinessRuleException(string message, string? code = null, decimal? value = null) : Exception(message)
+{
+    /// <summary>For the web app, when it can offer a next step (for example a credit limit that a manager may pass).</summary>
+    public string? Code { get; } = code;
+    /// <summary>The figure to confirm, so that the web app never works it out itself.</summary>
+    public decimal? Value { get; } = value;
+}

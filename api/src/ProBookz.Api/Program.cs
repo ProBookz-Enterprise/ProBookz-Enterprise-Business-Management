@@ -27,6 +27,8 @@ builder.Services.AddScoped<LedgerLoader>();
 builder.Services.AddScoped<InvoiceService>();
 builder.Services.AddScoped<MoneyService>();
 builder.Services.AddScoped<CreditService>();
+builder.Services.AddScoped<BulkService>();
+builder.Services.AddScoped<ReviewService>();
 builder.Services.AddScoped<SettingsService>();
 builder.Services.AddScoped<RuleService>();
 builder.Services.AddScoped<OpeningService>();

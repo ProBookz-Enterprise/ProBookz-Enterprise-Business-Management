@@ -9,6 +9,11 @@ public sealed record CustomerAllocation(List<AllocationUnit> Units, Dictionary<G
 public sealed record InvoicePaymentState(decimal Total, decimal Paid, decimal Outstanding);
 public sealed record AgentBalance(decimal Payable, decimal Receivable);
 public sealed record CreditCheckResult(bool Block, string Message);
+/// <summary>State: none (no limit) | ok | near | limit (exactly on it, allowed) | over (warning only) | blocked | hold.</summary>
+public sealed record CreditStatus(string State, decimal Owes, decimal After, decimal? Limit, string Message)
+{
+    public bool Block => State is "blocked" or "hold";
+}
 public sealed record ReferralEarning(ReferralGroup Group, Record Record, decimal Amount);
 public sealed record BusinessPl(List<Record> Records, List<Expense> Expenses, decimal Profit, decimal Referral, decimal ExpenseTotal, decimal Net, decimal ReferralNotFinished);
 public sealed record VatPeriod(DateOnly Start, DateOnly End, DateOnly Due, string Label);
@@ -177,6 +182,18 @@ public sealed partial class Ledger
         if (c.CreditLimit is not { } limit) return null;
         var after = R2(CustomerBalance(customerId) + extra);
         return after > limit + 0.005m ? new CreditCheckResult(c.CreditMode == "block", $"{c.Name} will owe {after:N2}, over the credit limit of {limit:N2}.") : null;
+    }
+
+    /// <summary>The same check with every state, for the screens and the audit log. It blocks exactly when <see cref="CreditCheck"/> blocks.</summary>
+    public CreditStatus CreditStatus(Guid customerId, decimal extra)
+    {
+        var owes = CustomerBalance(customerId);
+        var after = R2(owes + extra);
+        if (!_cust.TryGetValue(customerId, out var c)) return new("none", owes, after, null, "");
+        if (CreditCheck(customerId, extra) is { } no) return new(c.OnHold ? "hold" : no.Block ? "blocked" : "over", owes, after, c.CreditLimit, no.Message);
+        if (c.CreditLimit is not { } limit) return new("none", owes, after, null, "");
+        if (limit > 0 && Math.Abs(after - limit) <= 0.005m) return new("limit", owes, after, limit, $"{c.Name} will owe {after:N2}, exactly the credit limit.");
+        return limit > 0 && after >= limit * S.Settings.CreditWarnPercent / 100 ? new("near", owes, after, limit, $"{c.Name} will owe {after:N2} of the credit limit of {limit:N2}.") : new("ok", owes, after, limit, "");
     }
 
     // ---------- agents ----------

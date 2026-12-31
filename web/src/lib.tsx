@@ -192,7 +192,7 @@ export interface Settings {
   tenantId: string; version: number; openingDate: string | null; autoRules: boolean; businessName: string; tradeName: string; address: string; trn: string; mobile: string; phone: string; whatsapp: string; email: string;
   bankName: string; bankAccount: string; iban: string; currency: string; vatRate: number; vatInclusive: boolean; vatQuarterEndMonth: number; claimInputVat: boolean;
   invoiceHeader: string; invoiceFooter: string; invoiceTerms: string; quotationTerms: string; statementFooter: string; prefixes: Record<string, string>;
-  expiryWarningDays: number; hideUnapproved: boolean; approvals: boolean; defaultServiceCharge: number; defaultAgentCommission: number; defaultAgentFee: number;
+  expiryWarningDays: number; hideUnapproved: boolean; approvals: boolean; twoPeople: boolean; creditWarnPercent: number; defaultServiceCharge: number; defaultAgentCommission: number; defaultAgentFee: number;
   defaultCommissionSettlement: string; serviceTypes: string[]; expenseCategories: string[]; companyDocTypes: string[]; employeeDocTypes: string[];
   trackerDocTypes: string[]; trackerHolderTypes: string[]; hrEmployerMolId: string; hrEmployerBankRouting: string; hrLeaveNoticeDays: number;
   hrMaxOnLeave: number; hrRounding: number; hrOvertimeRate: number; hrWorkHoursPerDay: number;

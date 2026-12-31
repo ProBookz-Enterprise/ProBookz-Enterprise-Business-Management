@@ -44,6 +44,10 @@ public class TenantSettings
     public int ExpiryWarningDays { get; set; } = 30;
     public bool HideUnapproved { get; set; }
     public bool Approvals { get; set; }
+    /// <summary>The final approval must come from another person than the first one. Off until the business decides PB-Q17.</summary>
+    public bool TwoPeople { get; set; }
+    /// <summary>Warn when a customer reaches this part of the credit limit. 100 = only above the limit, as before P04.</summary>
+    public int CreditWarnPercent { get; set; } = 100;
     public decimal DefaultServiceCharge { get; set; }
     public decimal DefaultAgentCommission { get; set; }
     public decimal DefaultAgentFee { get; set; }

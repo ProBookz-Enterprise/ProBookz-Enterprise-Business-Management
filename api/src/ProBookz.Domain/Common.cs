@@ -65,6 +65,8 @@ public static class InvoiceStatus
     public const string Open = "open";
     public const string Draft = "draft";
     public const string Converted = "converted";
+    /// <summary>A quotation the customer did not accept. It stays with its number and reason, and can be opened again.</summary>
+    public const string Closed = "closed";
     public const string Void = "void";
 }
 

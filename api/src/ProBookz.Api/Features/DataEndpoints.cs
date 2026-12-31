@@ -22,7 +22,7 @@ public static class DataEndpoints
         ("customerGroups", typeof(CustomerGroup)), ("representatives", typeof(Representative)), ("services", typeof(ServiceItem)), ("serviceRules", typeof(ServiceRule)), ("openingBatches", typeof(OpeningBatch)),
         ("departments", typeof(Department)), ("staff", typeof(Staff)), ("agents", typeof(Agent)), ("customers", typeof(Customer)), ("cashBooks", typeof(CashBook)),
         ("owners", typeof(Owner)), ("packages", typeof(Package)), ("enquiries", typeof(Enquiry)), ("invoices", typeof(Invoice)), ("records", typeof(Record)),
-        ("payments", typeof(Payment)), ("expenses", typeof(Expense)), ("adjustments", typeof(Adjustment)), ("reconciliations", typeof(Reconciliation)),
+        ("entryBatches", typeof(EntryBatch)), ("invoiceVersions", typeof(InvoiceVersion)), ("payments", typeof(Payment)), ("expenses", typeof(Expense)), ("adjustments", typeof(Adjustment)), ("reconciliations", typeof(Reconciliation)),
         ("companies", typeof(Company)), ("cemployees", typeof(CompanyEmployee)), ("tracked", typeof(TrackedDocument)), ("cardStatements", typeof(CardStatement)),
         ("loanDetails", typeof(LoanDetail)), ("bankLines", typeof(BankLine)), ("chqIn", typeof(ChequeIn)), ("chqOut", typeof(ChequeOut)),
         ("officeDocs", typeof(OfficeDocument)), ("renewals", typeof(Renewal)), ("rents", typeof(Rent)), ("bills", typeof(Bill)), ("leave", typeof(Leave)),
@@ -129,6 +129,8 @@ public static class DataEndpoints
                             break;
                         // people of the old business are not people of this one
                         case OpeningBatch ob: ob.SavedBy = null; break;
+                        case EntryBatch eb: eb.SavedBy = null; break;
+                        case InvoiceVersion iv: iv.SavedBy = null; break;
                         case ServiceRule sr: sr.DecidedBy = null; break;
                         case Reminder rem:
                             rem.UserId = null;

@@ -16,7 +16,8 @@ public sealed class ErrorMiddleware(RequestDelegate next, ILogger<ErrorMiddlewar
         catch (BusinessRuleException ex)
         {
             ctx.Response.StatusCode = 400;
-            await ctx.Response.WriteAsJsonAsync(new { error = ex.Message });
+            if (ex.Code == null) await ctx.Response.WriteAsJsonAsync(new { error = ex.Message });
+            else await ctx.Response.WriteAsJsonAsync(new { error = ex.Message, code = ex.Code, value = ex.Value });
         }
         catch (BadHttpRequestException ex)
         {
@@ -117,20 +118,28 @@ public static class Db
 
     public static string NewStatus(TenantSettings s) => s.Approvals ? RecordStatus.Pending : RecordStatus.CfoApproved;
 
+    /// <summary>A reason that somebody can read later.</summary>
+    public static string Reason(string? text, string ask = "Enter a reason.")
+    {
+        var s = text?.Trim() ?? "";
+        Require(s.Length is >= 3 and <= 300, ask);
+        return s;
+    }
+
     /// <summary>
-    /// An approved entry can be changed only by a role that can give the same approval: owner or CFO after the final approval, also the manager
-    /// after the first one (GAP-012). It counts only while the business uses approvals. Controlled reopening belongs to P04 (PB-Q17).
+    /// While the business uses approvals: an entry with the final approval is locked for everybody until the owner or CFO reopens it; after the first
+    /// approval only a manager, the owner or the CFO changes it, and that cancels the approval (GAP-012, <see cref="ApprovalRules"/>).
     /// </summary>
     public static bool MayChange(Record r, TenantSettings s, ITenantContext t) => !s.Approvals || r.Status switch
     {
-        RecordStatus.CfoApproved => Roles.Approvers.Contains(t.Role),
+        RecordStatus.CfoApproved => false,
         RecordStatus.ManagerApproved => Roles.Managers.Contains(t.Role),
         _ => true,
     };
 
     public static void RequireMayChange(Record r, TenantSettings s, ITenantContext t) =>
         Require(MayChange(r, s, t), r.Status == RecordStatus.CfoApproved
-            ? $"{r.TxnNo} has the final approval. Only the owner or CFO can change it."
+            ? ApprovalRules.Locked(r.TxnNo)
             : $"{r.TxnNo} is approved by a manager. Only a manager, the owner or the CFO can change it.");
 
     public static Expense NewExpense(DateOnly date, string category, decimal amount, Guid paidFrom, string note) => new()

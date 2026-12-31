@@ -86,6 +86,8 @@ public sealed class RuleService(AppDbContext db, ITenantContext tenant)
             if (l.Discount != net(a.Discount ?? 0)) wrong.Add($"The rule says discount {a.Discount ?? 0:N2}, not {l.Discount:N2}{(inv.VatInclusive ? " (without VAT)" : "")}.");
         }
         var reason = Allow(wrong, overrideReason, l.Description + ": ");
+        // a quotation has no entry that could keep the reason, so the audit log keeps it for both
+        if (wrong.Count > 0) db.AddAudit("rule_override", nameof(Invoice), inv.Id, new { line = l.Position + 1, l.Description, rule = string.Join(" ", wrong), reason });
         return (a.ServiceId, JsonSerializer.Serialize(new
         {
             service = a.Service, category = a.Category, rules = a.RuleIds, notes = a.Notes, byRule = new { serviceCharge = a.ServiceCharge, discount = a.Discount ?? 0 },
