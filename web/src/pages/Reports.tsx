@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { api, qs } from "../api";
 import { FINANCE, act, fmtDate, money, setQuery, todayStr, useApi, useAuth, useLookups, useRoute, waLink, type Settings } from "../lib";
-import { Badge, Card, D, ErrorBox, Loading, Money, Page, RangeFilter, Stat, Table, sum, useRange } from "../ui";
+import { Badge, Card, D, ErrorBox, Loading, LookBack, Money, Page, RangeFilter, Stat, Table, sum, useRange } from "../ui";
 
 // ---------------- customers ----------------
 interface CustRow { id: string; name: string; phone: string; tier: string; creditLimit: number | null; onHold: boolean; balance: number; entries: number; lastDate: string | null; billed: number }
@@ -175,6 +175,7 @@ export function ProfitLoss() {
       {error && <ErrorBox error={error} />}
       <div className="noprint"><RangeFilter from={from} to={to} /></div>
       {data && <>
+        <LookBack to={data.to} />
         <div className="grid">
           <Stat label="Gross profit (work done)" value={money(data.profit)} tone="green" sub={data.unrecognized ? `+ ${money(data.unrecognized)} on work not yet done` : undefined} />
           <Stat label="Staff / PRO commission" value={money(data.referral)} sub={data.referralNotFinished ? `${money(data.referralNotFinished)} of it on work not yet done` : undefined} />
@@ -274,6 +275,7 @@ export function Partners() {
       <Card>
         <RangeFilter from={from} to={to} />
         {data && <>
+          <LookBack to={to} />
           <p>Net profit for the period: <b>{money(data.net)}</b></p>
           <Table rows={data.partners} cols={[
             { h: "Partner", c: (p) => p.name }, { h: "Share", r: true, c: (p) => `${p.share}` },
@@ -306,6 +308,7 @@ export function Vat() {
       {error && <ErrorBox error={error} />}
       {data && <>
         <h2 style={{ marginBottom: 10 }}>{data.period.label} <span className="muted small">· return due {fmtDate(data.period.due)}</span> {data.filed?.filedOn && <Badge text={`Filed ${fmtDate(data.filed.filedOn)}`} tone="green" />}</h2>
+        <LookBack to={data.period.end} />
         <div className="grid">
           <Stat label="Taxable sales (service charge)" value={money(data.taxable)} />
           <Stat label="Output VAT" value={money(data.output)} />

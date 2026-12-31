@@ -32,7 +32,11 @@ public sealed record UnfinishedWork(decimal Billed, decimal PaidInAdvance, decim
 public sealed record StatusTotal(string Status, int Entries, decimal Customer, decimal Profit);
 public sealed record LateChange(string No, string What, DateOnly EntryDate, DateOnly ChangedOn);
 public sealed record FinanceCheck(DateOnly From, DateOnly To, List<AccountCheck> Accounts, IncomeCheck Income, UnfinishedWork Unfinished, decimal OutputVat, decimal Taxable,
-    List<StatusTotal> Statuses, List<LateChange> LateChanges, List<EntryTrace> Entries);
+    List<StatusTotal> Statuses, List<LateChange> LateChanges, List<EntryTrace> Entries)
+{
+    /// <summary>What this answer is. There is no stored copy of an old day and no closed period (GAP-082).</summary>
+    public string Basis => "Provisional analytical view, worked out from the entries as they are today. Not a certified account: entries that were changed, rejected or deleted later can give other figures for the same dates.";
+}
 
 public sealed partial class Ledger
 {

@@ -80,7 +80,7 @@ export const en = {
   "dash.account": "Account", "dash.balance": "Balance", "dash.card": "Card", "dash.owed": "Owed", "dash.available": "Available", "dash.due": "Due", "dash.dueBy": "{amount} by {date}",
   "dash.reminders": "Reminders", "dash.date": "Date", "dash.type": "Type", "dash.reminder": "Reminder", "dash.amount": "Amount", "dash.all": "All",
 
-  "ui.loading": "Loading…", "ui.empty": "Nothing here yet.", "ui.total": "Total", "ui.from": "From", "ui.to": "To", "ui.choose": "Choose…",
+  "ui.loading": "Loading…", "ui.empty": "Nothing here yet.", "ui.total": "Total", "ui.from": "From", "ui.to": "To", "ui.lookback": "Provisional view of an earlier period, worked out from the entries as they are today. Later changes, rejections and deletions are included. Not a certified account.", "ui.choose": "Choose…",
   "ui.save": "Save", "ui.saving": "Saving…", "ui.cancel": "Cancel", "ui.dismiss": "Dismiss",
 
   "nav.representatives": "PRO & referrers", "nav.customerGroups": "Customer groups", "nav.services": "Service list", "nav.rules": "Service rules", "nav.opening": "Opening balances",

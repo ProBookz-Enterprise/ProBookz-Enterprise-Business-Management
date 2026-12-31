@@ -44,6 +44,7 @@ public static class Crud
         var o = options ?? new CrudOptions<T>();
         var g = parent.MapGroup(path).WithTags(typeof(T).Name);
         if (o.Module != null) g.RequireModule(o.Module);
+        g.SaveOnce();
 
         IQueryable<T> rows(AppDbContext db) => o.Scope != null ? o.Scope(db.Set<T>(), db.Tenant) : db.Set<T>();
 

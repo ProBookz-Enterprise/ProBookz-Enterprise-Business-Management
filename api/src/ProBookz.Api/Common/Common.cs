@@ -71,9 +71,15 @@ public static class EndpointExtensions
 {
     // The super admin has no shortcut here: inside a business only the membership role and the plan count.
 
+    private sealed record Needs(string? Module, string[]? Roles);
+
+    /// <summary>What the filters below will decide, for a filter that runs before them.</summary>
+    public static bool MayUse(Endpoint? endpoint, ITenantContext t) =>
+        endpoint?.Metadata.GetOrderedMetadata<Needs>().All(n => (n.Module == null || Plans.Includes(t.Plan, n.Module)) && (n.Roles == null || n.Roles.Contains(t.Role))) ?? true;
+
     /// <summary>Only tenants whose plan includes <paramref name="module"/> can call these routes.</summary>
     public static TBuilder RequireModule<TBuilder>(this TBuilder b, string module) where TBuilder : IEndpointConventionBuilder =>
-        b.AddEndpointFilter(async (ctx, next) =>
+        b.WithMetadata(new Needs(module, null)).AddEndpointFilter(async (ctx, next) =>
         {
             var t = ctx.HttpContext.RequestServices.GetRequiredService<ITenantContext>();
             if (Plans.Includes(t.Plan, module)) return await next(ctx);
@@ -81,7 +87,7 @@ public static class EndpointExtensions
         });
 
     public static TBuilder RequireRoles<TBuilder>(this TBuilder b, params string[] roles) where TBuilder : IEndpointConventionBuilder =>
-        b.AddEndpointFilter(async (ctx, next) =>
+        b.WithMetadata(new Needs(null, roles)).AddEndpointFilter(async (ctx, next) =>
         {
             var t = ctx.HttpContext.RequestServices.GetRequiredService<ITenantContext>();
             if (roles.Contains(t.Role)) return await next(ctx);

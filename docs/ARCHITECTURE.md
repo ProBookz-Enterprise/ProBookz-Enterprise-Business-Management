@@ -98,7 +98,7 @@ figures as expected values (e.g. Al Noor 1,992.50; Amer payable 2,200; ADCB Visa
 
 - `Ledger.Effect(record)` is the only place that turns an entry into effects; balances, invoices, reports and the finance check use the same functions.
 - `EntryRules` (pure) says which amounts an entry may hold; `EntryGuard` applies it in SaveChanges, `CreditService` checks hold and limit under a lock on the customer.
-- `SaveOnceFilter` keeps key, data and answer in one transaction. A new route group that saves money needs `.SaveOnce()`.
+- `SaveOnceFilter` keeps key, data and answer in one transaction. A new route group that saves money needs `.SaveOnce()`; `MapCrud` lists have it. It checks the roles and plan of the endpoint before it gives a stored answer.
 - Entities with money implement `IVersioned` (PostgreSQL `xmin`); edits may send the version they were based on.
 - `Db.LockBusinessAsync` makes settings, account lists (`LockAccounts` in `MapCrud`) and opening balances wait for each other. Take it before reading. Order of locks: business, then customer, then number series.
 - A settings revision holds from and to of each field. `SettingsService` applies it only while "from" is still the present value.

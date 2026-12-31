@@ -93,7 +93,8 @@ public sealed class InvoiceService(AppDbContext db, NumberService numbers, Money
         if (input.CustomerId != null || inv.Kind == InvoiceKind.Quotation) inv.CustomerId = input.CustomerId;
         inv.VatApplicable = input.VatApplicable; inv.VatInclusive = input.VatInclusive && input.VatApplicable; inv.VatRate = rate;
         inv.Revision++;
-        if (inv.Kind == InvoiceKind.Quotation || inv.CustomerId != before.Customer) await BillToAsync(inv);
+        if (inv.Kind == InvoiceKind.Quotation) await BillToAsync(inv);
+        else if (inv.CustomerId != before.Customer) await BillToAgainAsync(inv);
 
         var keep = newLines.Where(l => inv.Lines.Any(x => x.Id == l.Id)).Select(l => l.Id).ToHashSet();
         foreach (var old in inv.Lines.Where(x => !keep.Contains(x.Id)).ToList()) { inv.Lines.Remove(old); db.InvoiceLines.Remove(old); }
@@ -234,6 +235,21 @@ public sealed class InvoiceService(AppDbContext db, NumberService numbers, Money
         var c = inv.CustomerId is { } id ? await db.Customers.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id) : null;
         (inv.BillToName, inv.BillToTrn, inv.BillToAddress) = (c?.Name ?? "", c?.VatTrn ?? "", c?.Address ?? "");
     }
+
+    /// <summary>An issued invoice that goes back to a customer it had before gets the details of that time, not those of today (GAP-068).</summary>
+    private async Task BillToAgainAsync(Invoice inv)
+    {
+        foreach (var text in await db.InvoiceVersions.AsNoTracking().Where(v => v.InvoiceId == inv.Id).OrderByDescending(v => v.Revision).Select(v => v.Snapshot).ToListAsync())
+        {
+            var was = JsonSerializer.Deserialize<BillTo>(text, Json)!;
+            if (was.CustomerId != inv.CustomerId || string.IsNullOrEmpty(was.BillToName)) continue;
+            (inv.BillToName, inv.BillToTrn, inv.BillToAddress) = (was.BillToName, was.BillToTrn ?? "", was.BillToAddress ?? "");
+            return;
+        }
+        await BillToAsync(inv);
+    }
+
+    private sealed record BillTo(Guid? CustomerId, string? BillToName, string? BillToTrn, string? BillToAddress);
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 

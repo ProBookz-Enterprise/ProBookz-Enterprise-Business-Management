@@ -73,6 +73,9 @@ export function RangeFilter({ from, to, children }: { from: string; to: string; 
   );
 }
 
+/** for a period that has ended: the figures come from the entries of today (GAP-082) */
+export const LookBack = ({ to }: { to: string }) => to && to < todayStr() ? <p className="muted small lookback">{t("ui.lookback")}</p> : null;
+
 // ---------------- form fields ----------------
 /** value, text, and true when it is only shown for old data and can't be chosen */
 export type Opt = [string, string, boolean?];

@@ -10,7 +10,8 @@ namespace ProBookz.Api.Common;
 /// <summary>
 /// A POST with an Idempotency-Key is saved once (GAP-027). The key, the data and the answer are saved in one transaction: a double click waits for the first
 /// request and gets its answer, a repeat after a lost connection gets the stored answer, and a request that failed leaves no key behind. Without the header
-/// nothing changes. Only for groups that call <see cref="SaveOnceExtensions.SaveOnce"/>; the answers are stored, so never use it where an answer holds a secret link.
+/// nothing changes. A repeat needs the same access as the first request: the roles and the plan of the endpoint are checked before the stored answer is given, and an
+/// answer made for another role is not shown. After 30 days the key is forgotten. Only for groups that call <see cref="SaveOnceExtensions.SaveOnce"/>; the answers are stored, so never use it where an answer holds a secret link.
 /// </summary>
 public sealed class SaveOnceFilter(AppDbContext db, ITenantContext tenant) : IEndpointFilter
 {
@@ -34,9 +35,12 @@ public sealed class SaveOnceFilter(AppDbContext db, ITenantContext tenant) : IEn
     {
         var http = ctx.HttpContext;
         if (http.Items[BodyHash] is not string hash) return await next(ctx);
+        // roles set on a single endpoint are checked after this filter, so ask them here: a stored answer must not go round them
+        if (!EndpointExtensions.MayUse(http.GetEndpoint(), tenant)) return await next(ctx);
         var key = http.Request.Headers[Header].ToString();
         Db.Require(key.Length is >= 16 and <= 80, "The Idempotency-Key must have 16 to 80 characters.");
-        var request = $"{http.Request.Path} {hash}";
+        var what = $"{http.Request.Path} {hash}";
+        var request = $"{what} {tenant.Role} {tenant.StaffId}";
 
         await using var tx = await db.Database.BeginTransactionAsync();
         await db.SavedRequests.Where(x => x.CreatedAt < DateTimeOffset.UtcNow.AddDays(-30)).ExecuteDeleteAsync();
@@ -48,8 +52,11 @@ public sealed class SaveOnceFilter(AppDbContext db, ITenantContext tenant) : IEn
         if (!isNew)
         {
             var saved = await db.SavedRequests.AsNoTracking().SingleAsync(x => x.Key == key);
-            if (saved.Request != request || saved.UserId != tenant.UserId)
+            var same = saved.Request == what || saved.Request.StartsWith(what + " "); // without a role: saved before this was added
+            if (!same || saved.UserId != tenant.UserId)
                 return Results.Json(new { error = "This Idempotency-Key was already used for another request. Nothing was saved.", code = "key_reused" }, statusCode: 409);
+            if (saved.Request != what && saved.Request != request)
+                return Results.Json(new { error = "This was saved already, but your access has changed since then. Nothing was saved again. Look in the list.", code = "access_changed" }, statusCode: 409);
             http.Response.Headers["Idempotent-Replay"] = "true";
             return saved.Response == "" ? Results.StatusCode(saved.Status) : Results.Text(saved.Response, "application/json", statusCode: saved.Status);
         }
@@ -67,5 +74,7 @@ public sealed class SaveOnceFilter(AppDbContext db, ITenantContext tenant) : IEn
 
 public static class SaveOnceExtensions
 {
-    public static RouteGroupBuilder SaveOnce(this RouteGroupBuilder g) => g.AddEndpointFilter<RouteGroupBuilder, SaveOnceFilter>();
+    /// <summary>Marks the endpoints, so that a test can list the saving routes without this protection.</summary>
+    public sealed record Marker;
+    public static RouteGroupBuilder SaveOnce(this RouteGroupBuilder g) => g.WithMetadata(new Marker()).AddEndpointFilter<RouteGroupBuilder, SaveOnceFilter>();
 }
