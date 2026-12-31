@@ -164,7 +164,7 @@ export function StaffReport() {
 // ---------------- profit & loss ----------------
 interface Pl {
   from: string; to: string; income: { serviceCharge: number; discount: number; agentCommission: number; agentFee: number }; profit: number; unrecognized: number;
-  referral: number; expenses: number; net: number; byService: { service: string; count: number; serviceCharge: number; profit: number }[];
+  referral: number; referralNotFinished: number; expenses: number; net: number; byService: { service: string; count: number; serviceCharge: number; profit: number }[];
   byCategory: { category: string; amount: number }[]; months: { month: string; profit: number; expenseTotal: number; referral: number; net: number }[];
 }
 export function ProfitLoss() {
@@ -177,7 +177,7 @@ export function ProfitLoss() {
       {data && <>
         <div className="grid">
           <Stat label="Gross profit (work done)" value={money(data.profit)} tone="green" sub={data.unrecognized ? `+ ${money(data.unrecognized)} on work not yet done` : undefined} />
-          <Stat label="Staff / PRO commission" value={money(data.referral)} />
+          <Stat label="Staff / PRO commission" value={money(data.referral)} sub={data.referralNotFinished ? `${money(data.referralNotFinished)} of it on work not yet done` : undefined} />
           <Stat label="Expenses" value={money(data.expenses)} tone="red" />
           <Stat label="Net profit" value={money(data.net)} tone={data.net < 0 ? "red" : "green"} />
         </div>

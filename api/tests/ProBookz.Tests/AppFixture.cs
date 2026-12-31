@@ -109,10 +109,11 @@ public sealed class Client(HttpClient http)
 
     public void UseToken(string token) => Token = token;
 
-    public async Task<(int Status, JsonElement Body)> Call(string method, string path, object? body = null)
+    public async Task<(int Status, JsonElement Body)> Call(string method, string path, object? body = null, string? key = null)
     {
         using var req = new HttpRequestMessage(new HttpMethod(method), "/api/v1" + path);
         if (Token != "") req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Token);
+        if (key != null) req.Headers.Add("Idempotency-Key", key);
         if (body is string raw) req.Content = new StringContent(raw, System.Text.Encoding.UTF8, "application/json");
         else if (body != null) req.Content = JsonContent.Create(body);
         using var res = await http.SendAsync(req);

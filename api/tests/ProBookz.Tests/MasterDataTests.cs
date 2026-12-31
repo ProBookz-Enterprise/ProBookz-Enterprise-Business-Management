@@ -156,7 +156,8 @@ public class MasterDataTests(AppFixture app)
 
     // ---------------- W02, W06: services and rules ----------------
 
-    private static async Task Auto(Client o, bool on) => await o.Ok("PUT", "/settings", Edit(await o.Ok("GET", "/settings"), ("autoRules", on)));
+    private static readonly object Confirmed = new { on = true, confirmedBy = "Synthetic finance manager", confirmedOn = Today, reference = "Made-up letter" };
+    private static async Task Auto(Client o, bool on) => await o.Ok("POST", "/service-rules/switch", on ? Confirmed : new { on });
 
     [DbFact]
     public async Task Rules_need_approval_and_protect_commission_fee_and_discount()
@@ -175,9 +176,10 @@ public class MasterDataTests(AppFixture app)
         var step = await acc.Create("/service-rules", new { kind = "amount", serviceItemId = receipt, fromAmount = 3550.77m, targetServiceId = tasheel, effectiveFrom = "2026-01-01" });
         Assert.Equal(403, await acc.Status("POST", $"/service-rules/{rule}/approve"));
         Assert.Equal(400, await manager.Status("PUT", "/settings", Edit(await o.Ok("GET", "/settings"), ("autoRules", true))));
+        await o.Ok("POST", $"/service-rules/{step}/approve");
         await Auto(o, true);
         await Refused(staff, "POST", "/bulk-entry", new[] { Row(cust, agent, commission: 60, fee: 5, service: "Tasheel") }, "commission 0.00"); // a draft does not count
-        foreach (var r in new[] { rule, step }) await o.Ok("POST", $"/service-rules/{r}/approve");
+        await o.Ok("POST", $"/service-rules/{rule}/approve", Confirmed);
         await Refused(acc, "PUT", $"/service-rules/{rule}", new { kind = "agent", serviceItemId = tasheel, commission = 1, effectiveFrom = "2026-01-01" }, "can't be changed");
         var twin = await acc.Create("/service-rules", new { kind = "agent", serviceItemId = tasheel, agentId = agent, commission = 61, effectiveFrom = "2026-02-01" });
         await Refused(acc, "POST", "/service-rules", new { kind = "agent", serviceItemId = tasheel, agentId = agent, commission = 62, effectiveFrom = "2026-01-01" }, "already an approved rule");
@@ -212,7 +214,7 @@ public class MasterDataTests(AppFixture app)
         Assert.Equal(((60m, 5m), (0m, 0m)), (steps["Labour fee"], steps["Typing"]));
 
         // a new rule and a new name change nothing that is already saved
-        await o.Ok("POST", $"/service-rules/{twin}/approve");
+        await o.Ok("POST", $"/service-rules/{twin}/approve", Confirmed);
         await acc.Ok("PUT", $"/services/{tasheel}", Edit(await acc.Ok("GET", $"/services/{tasheel}"), ("name", "Tasheel centre")));
         var after = (await o.Ok("GET", "/records")).EnumerateArray().ToDictionary(r => r.GetProperty("id").GetGuid());
         Assert.Equal((7m, "Tasheel", ""), (Num(after[old], "agentCommission"), after[old].GetProperty("application").GetString(), after[old].GetProperty("ruleSnapshot").GetString()));
@@ -338,10 +340,11 @@ public class MasterDataTests(AppFixture app)
         var hash = (await o.Ok("POST", "/opening/preview", new { date = "2026-01-01", rows })).GetProperty("hash").GetString();
         await o.Ok("POST", "/opening/save", new { date = "2026-01-01", rows, hash });
         var id = (await o.Ok("GET", "/customers"))[0].GetProperty("id").GetGuid();
-        await Refused(o, "POST", "/opening/correct", new { type = "customer", id, owesUs = 1200, reason = "123456789" }, "at least 10");
+        var seen = new { owesUs = 1000, weOwe = 0, balance = 0, limit = 0 };
+        await Refused(o, "POST", "/opening/correct", new { type = "customer", id, owesUs = 1200, reason = "123456789", seen }, "at least 10");
         Assert.Equal(1000, await Owes(o, id));
-        await Refused(o, "POST", "/opening/correct", new { type = "customer", id, owesUs = 1000, reason = "1234567890" }, "same as before");
-        await o.Ok("POST", "/opening/correct", new { type = "customer", id, owesUs = 1200, reason = "1234567890" });
+        await Refused(o, "POST", "/opening/correct", new { type = "customer", id, owesUs = 1000, reason = "1234567890", seen }, "same as before");
+        await o.Ok("POST", "/opening/correct", new { type = "customer", id, owesUs = 1200, reason = "1234567890", seen });
         Assert.Equal(1200, await Owes(o, id));
         var b = (await o.Ok("GET", "/opening")).GetProperty("batches")[0];
         var row = b.GetProperty("rows")[0];
@@ -368,11 +371,11 @@ public class MasterDataTests(AppFixture app)
         foreach (var change in new (string, JsonNode?)[] { ("vatRate", 6), ("iban", "AE"), ("approvals", true), ("defaultAgentCommission", 5) })
             await Refused(manager, "PUT", "/settings", Edit(now, change), "Only the owner or CFO");
 
-        await Refused(manager, "POST", "/settings/revisions", new { changes = new { vatRate = 101 }, reason = "test" }, "between 0 and 100");
-        await Refused(manager, "POST", "/settings/revisions", new { changes = new { version = 9 }, reason = "test" }, "Unknown setting");
-        await Refused(manager, "POST", "/settings/revisions", new { changes = new { vatRate = "abc" }, reason = "test" }, "not valid");
-        await Refused(manager, "POST", "/settings/revisions", new { changes = new { vatRate = 6 }, effectiveFrom = Day(-1), reason = "test" }, "past");
-        var asked = await manager.Ok("POST", "/settings/revisions", new { changes = new { vatRate = 6 }, reason = "New rate" });
+        await Refused(manager, "POST", "/settings/revisions", new { changes = new { vatRate = 101 }, reason = "test", version = 1 }, "between 0 and 100");
+        await Refused(manager, "POST", "/settings/revisions", new { changes = new { version = 9 }, reason = "test", version = 1 }, "Unknown setting");
+        await Refused(manager, "POST", "/settings/revisions", new { changes = new { vatRate = "abc" }, reason = "test", version = 1 }, "not valid");
+        await Refused(manager, "POST", "/settings/revisions", new { changes = new { vatRate = 6 }, effectiveFrom = Day(-1), reason = "test", version = 1 }, "past");
+        var asked = await manager.Ok("POST", "/settings/revisions", new { changes = new { vatRate = 6 }, reason = "New rate", version = 1 });
         Assert.Equal("proposed", asked.GetProperty("status").GetString());
         Assert.Equal(5m, Num(await o.Ok("GET", "/settings"), "vatRate"));
         Assert.Equal(403, await manager.Status("POST", $"/settings/revisions/{asked.GetProperty("id").GetGuid()}/approve", new { }));
@@ -384,12 +387,12 @@ public class MasterDataTests(AppFixture app)
         Assert.Equal(5m, Num((await o.Ok("GET", $"/invoices/{inv}")).GetProperty("invoice"), "vat")); // the issued invoice keeps its amount
 
         // a later first day
-        var later = await o.Ok("POST", "/settings/revisions", new { changes = new { vatRate = 7 }, effectiveFrom = Day(3), reason = "Announced" });
+        var later = await o.Ok("POST", "/settings/revisions", new { changes = new { vatRate = 7 }, effectiveFrom = Day(3), reason = "Announced", version = 2 });
         Assert.Equal(("scheduled", 6m), (later.GetProperty("status").GetString(), Num(await o.Ok("GET", "/settings"), "vatRate")));
         await AppFixture.Sql(app.AdminDb, $"UPDATE settings_revisions SET effective_from = '{Today}' WHERE id = '{later.GetProperty("id").GetGuid()}'; UPDATE tenants SET next_settings_on = '{Today}' WHERE id = '{o.TenantId}'");
         var both = await Task.WhenAll(Enumerable.Range(0, 5).Select(_ => acc.Ok("GET", "/settings"))); // the first requests of that day
         Assert.All(both, s => Assert.Equal(7m, Num(s, "vatRate")));
-        var stop = await o.Ok("POST", "/settings/revisions", new { changes = new { vatRate = 8 }, effectiveFrom = Day(9), reason = "Mistake" });
+        var stop = await o.Ok("POST", "/settings/revisions", new { changes = new { vatRate = 8 }, effectiveFrom = Day(9), reason = "Mistake", version = 3 });
         await o.Ok("POST", $"/settings/revisions/{stop.GetProperty("id").GetGuid()}/cancel", new { });
 
         var h = await o.Ok("GET", "/settings/revisions");
@@ -429,7 +432,8 @@ public class MasterDataTests(AppFixture app)
         var rule = await a.Create("/service-rules", new { kind = "agent", serviceItemId = service, agentId = agent, commission = 60, effectiveFrom = "2026-01-01" });
         await a.Ok("POST", $"/service-rules/{rule}/approve");
         var pro = await a.Create("/representatives", new { name = "PRO", isPro = true, customerIds = new[] { cust } });
-        await a.Ok("PUT", "/settings", Edit(await a.Ok("GET", "/settings"), ("autoRules", true), ("invoiceTerms", "Terms")));
+        await a.Ok("PUT", "/settings", Edit(await a.Ok("GET", "/settings"), ("invoiceTerms", "Terms")));
+        await Auto(a, true);
         await a.Ok("POST", "/bulk-entry", new[] { Row(cust, agent, commission: 60, service: "TSH") });
         await a.Create("/invoices", Invoice(cust));
         var b = await app.Business("To");

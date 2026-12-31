@@ -10,6 +10,11 @@ namespace ProBookz.Api.Features;
 /// <summary>Lists & openings, documents, office items, reminders, hub — the simple tables.</summary>
 public static class ListEndpoints
 {
+    private static async Task<bool> IsUsedAsync(AppDbContext db, Guid cashBook) => await db.Records.AnyAsync(r => r.CashBookId == cashBook)
+        || await db.Payments.AnyAsync(p => (p.FromType == PartyType.CashBook && p.FromId == cashBook) || (p.ToType == PartyType.CashBook && p.ToId == cashBook))
+        || await db.Expenses.AnyAsync(e => e.PaidFromType == PartyType.CashBook && e.PaidFromId == cashBook)
+        || await db.Adjustments.AnyAsync(a => a.AccountType == PartyType.CashBook && a.AccountId == cashBook);
+
     public static void MapListEndpoints(this RouteGroupBuilder t)
     {
         // ---- lists & openings ----
@@ -31,6 +36,7 @@ public static class ListEndpoints
         t.MapCrud<Department>("/departments", new() { WriteRoles = Roles.Managers, Order = q => q.OrderBy(x => x.Name), Module = "hr" });
         t.MapCrud<Staff>("/staff", new()
         {
+            LockAccounts = true,
             WriteRoles = Roles.Managers, Order = q => q.OrderBy(x => x.Name),
             // pay, bank and identity details are for managers and finance; everyone else gets the directory (GAP-016)
             View = (s, tc) => Roles.Finance.Contains(tc.Role) ? s : new { s.Id, s.Name, s.Designation, s.DepartmentId, s.Phone, s.Email, s.Status },
@@ -44,6 +50,7 @@ public static class ListEndpoints
         });
         t.MapCrud<Agent>("/agents", new()
         {
+            LockAccounts = true,
             ReadRoles = Roles.Office, WriteRoles = Roles.Finance, Order = q => q.OrderBy(x => x.Name),
             Guard = (old, a, _) => a.OpeningPayable != (old?.OpeningPayable ?? 0) || a.OpeningReceivable != (old?.OpeningReceivable ?? 0) ? Opening : null,
             Validate = (a, _) => Task.FromResult(a.Name.Trim() == "" ? "Enter the agent's name." : a.CommissionSettlement is not ("deducted" or "deferred") ? "Choose how the commission is settled." : null),
@@ -62,6 +69,7 @@ public static class ListEndpoints
         });
         t.MapCrud<Customer>("/customers", new()
         {
+            LockAccounts = true,
             ReadRoles = Roles.Office, Order = q => q.OrderBy(x => x.Name),
             Guard = (old, c, tc) => c.OpeningBalance != (old?.OpeningBalance ?? 0) ? Opening
                 : !Roles.Finance.Contains(tc.Role) && (c.CreditLimit != old?.CreditLimit || c.CreditMode != (old?.CreditMode ?? "warn") || c.OnHold != (old?.OnHold ?? false)
@@ -76,6 +84,7 @@ public static class ListEndpoints
         });
         t.MapCrud<CashBook>("/cash-books", new()
         {
+            LockAccounts = true,
             ReadRoles = Roles.Office, WriteRoles = Roles.Finance, Order = q => q.OrderBy(x => x.Name),
             // a card stores the AVAILABLE amount at the start, so a new card without debt starts with its full limit
             Guard = (old, c, _) =>
@@ -87,19 +96,25 @@ public static class ListEndpoints
                 return null;
             },
             // what we owed at the start stays the same when the bank changes the limit (or the type of an unused book changes)
-            BeforeUpdate = (old, c, _) => { var owed = Application.Ledger.Ledger.CbOpeningOwed(old); c.OpeningBalance = c.Type == CashBookType.Credit ? c.CreditLimit - owed : owed; return Task.CompletedTask; },
+            BeforeUpdate = async (old, c, db) =>
+            {
+                var owed = Application.Ledger.Ledger.CbOpeningOwed(old);
+                c.OpeningBalance = c.Type == CashBookType.Credit ? c.CreditLimit - owed : owed;
+                // balances are calculated from the entries, so these would change every old balance of the book, its customers and its agents
+                if ((c.Type, c.IsCustomerCard, c.IsServiceAgentCard) != (old.Type, old.IsCustomerCard, old.IsServiceAgentCard))
+                    Db.Require(!await IsUsedAsync(db, old.Id), $"{old.Name} already has transactions, so its type can't change. Archive it and make a new one.");
+            },
             CanArchive = async (c, db) => (await new LedgerLoader(db).LoadAsync()).CashBookBalance(c.Id) is var b && b != 0 ? $"{c.Name} still has a balance of {b:N2}. Move or pay it first." : null,
             Validate = (c, _) => Task.FromResult(
                 c.IsCustomerCard && c.IsServiceAgentCard ? "A cash book can't be both a customer card and an agent card."
                 : c.Type == CashBookType.Credit && c.CreditLimit <= 0 ? "Enter the card limit."
                 : c.Type is not (CashBookType.Debit or CashBookType.Credit or CashBookType.Loan) ? "Unknown cash book type." : null),
-            CanDelete = async (c, db) => Application.Ledger.Ledger.CbOpeningOwed(c) != 0 || await db.Records.AnyAsync(r => r.CashBookId == c.Id)
-                || await db.Payments.AnyAsync(p => (p.FromType == PartyType.CashBook && p.FromId == c.Id) || (p.ToType == PartyType.CashBook && p.ToId == c.Id))
-                || await db.Expenses.AnyAsync(e => e.PaidFromType == PartyType.CashBook && e.PaidFromId == c.Id)
+            CanDelete = async (c, db) => Application.Ledger.Ledger.CbOpeningOwed(c) != 0 || await IsUsedAsync(db, c.Id)
                 ? $"{c.Name} has transactions or an opening balance and can't be deleted. Archive instead." : null,
         });
         t.MapCrud<Owner>("/owners", new()
         {
+            LockAccounts = true,
             ReadRoles = Roles.Approvers, WriteRoles = [Roles.Owner], Order = q => q.OrderBy(x => x.Name), Module = "partners",
             Guard = (old, o, _) => o.OpeningBalance != (old?.OpeningBalance ?? 0) ? Opening : null,
             CanDelete = async (o, db) => o.OpeningBalance != 0 || await db.Payments.AnyAsync(p => (p.FromType == PartyType.Owner && p.FromId == o.Id) || (p.ToType == PartyType.Owner && p.ToId == o.Id))
@@ -123,6 +138,7 @@ public static class ListEndpoints
         // ---- customers' companies & documents ----
         t.MapCrud<Company>("/companies", new()
         {
+            LockAccounts = true,
             Module = "documents", Order = q => q.OrderBy(x => x.Name),
             CanDelete = async (c, db) => await db.CompanyEmployees.AnyAsync(e => e.CompanyId == c.Id) ? "Remove the company's employees first."
                 : await db.Representatives.AnyAsync(r => r.CompanyIds.Contains(c.Id)) ? $"A PRO is linked to {c.Name}. Remove the link or archive the company." : null,

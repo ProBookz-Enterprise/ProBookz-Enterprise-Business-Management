@@ -1,8 +1,9 @@
 namespace ProBookz.Domain.Entities;
 
 /// <summary>Money moving between two parties (customer, agent, cash book, staff, partner).</summary>
-public class Payment : TenantEntity, ISoftDelete
+public class Payment : TenantEntity, ISoftDelete, IVersioned
 {
+    public uint RowVersion { get; set; }
     public string No { get; set; } = "";
     public DateOnly Date { get; set; }
     public string FromType { get; set; } = PartyType.Customer;
@@ -24,8 +25,9 @@ public class PaymentAllocation : TenantEntity
     public decimal Amount { get; set; }
 }
 
-public class Expense : TenantEntity, ISoftDelete
+public class Expense : TenantEntity, ISoftDelete, IVersioned
 {
+    public uint RowVersion { get; set; }
     public string Type { get; set; } = ExpenseType.Expense;
     public DateOnly Date { get; set; }
     public string Category { get; set; } = "Other";
@@ -49,8 +51,9 @@ public class Expense : TenantEntity, ISoftDelete
     public DateTimeOffset? DeletedAt { get; set; }
 }
 
-public class Adjustment : TenantEntity
+public class Adjustment : TenantEntity, IVersioned
 {
+    public uint RowVersion { get; set; }
     public string AdjNo { get; set; } = "";
     public DateOnly Date { get; set; }
     /// <summary>cashBook | agent</summary>
@@ -103,8 +106,9 @@ public class LoanDetail : TenantEntity
     public int RemindDays { get; set; } = 5;
 }
 
-public class BankLine : TenantEntity
+public class BankLine : TenantEntity, IVersioned
 {
+    public uint RowVersion { get; set; }
     public Guid CashBookId { get; set; }
     public DateOnly Date { get; set; }
     public string Description { get; set; } = "";

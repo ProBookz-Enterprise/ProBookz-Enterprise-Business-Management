@@ -247,7 +247,7 @@ function Correct({ a, close, done }: { a: Account; close: () => void; done: () =
   const submit = async () => {
     const values = Object.fromEntries(cells.map((c) => [c, amount(v[c])]));
     if (Object.values(values).some((x) => Number.isNaN(x ?? 0))) { toastErr(new Error(t("open.badAmount", { name: a.name }))); return; }
-    if (await act(() => api.post("/opening/correct", { type: a.type, id: a.id, ...values, reason }), t("open.corrected"))) done();
+    if (await act(() => api.post("/opening/correct", { type: a.type, id: a.id, ...values, reason, seen: a.values }), t("open.corrected"))) done();
   };
   return (
     <form className="card row" onSubmit={(e) => { e.preventDefault(); void submit(); }}>

@@ -11,7 +11,7 @@ namespace ProBookz.Api.Features;
 
 public sealed record InvoiceLineInput(Guid? Id, string Description, string? ApplicationNo, decimal Qty, decimal GovFee, decimal ServiceFee, decimal Discount, DateOnly? ExpiryDate, DateOnly? DueDate);
 public sealed record InvoiceInput(string Kind, DateOnly Date, Guid? CustomerId, string? WalkIn, Guid? StaffId, bool VatApplicable, bool VatInclusive,
-    string? Note, DateOnly? DueDate, Guid? EnquiryId, List<InvoiceLineInput> Lines, decimal Paid = 0, Guid? PaidInto = null);
+    string? Note, DateOnly? DueDate, Guid? EnquiryId, List<InvoiceLineInput> Lines, decimal Paid = 0, Guid? PaidInto = null, uint? Version = null, string? OverrideReason = null);
 public sealed record QuickEntryInput(DateOnly Date, Guid? CustomerId, string? NewCustomer, Guid? StaffId, string Application, string? ApplicationNo,
     decimal Amount, decimal ServiceCharge, decimal CusDiscount, DateOnly? DueDate, DateOnly? ExpiryDate, bool VatApplicable, bool VatInclusive,
     bool ByAgent, Guid? AgentId, Guid? CashBookId, decimal AgentCommission, decimal AgentFee, bool CompleteNow, decimal Paid, Guid? PaidInto, string? OverrideReason = null);
@@ -19,14 +19,14 @@ public sealed record BulkRow(DateOnly Date, Guid CustomerId, string Application,
     decimal CusDiscount, decimal ServiceCharge, decimal AgentCommission, decimal AgentFee, Guid? StaffId, bool Vat, string? OverrideReason = null);
 
 /// <summary>Invoices, quotations, quick entry and bulk entry — every invoice line becomes a <see cref="Record"/>.</summary>
-public sealed class InvoiceService(AppDbContext db, NumberService numbers, LedgerLoader loader, MoneyService money, RuleService rules, ITenantContext tenant)
+public sealed class InvoiceService(AppDbContext db, NumberService numbers, MoneyService money, RuleService rules, CreditService credit, ITenantContext tenant)
 {
-    public async Task<Invoice> CreateAsync(InvoiceInput input, Func<Invoice, List<Record>, Task>? afterRecords = null)
+    public async Task<Invoice> CreateAsync(InvoiceInput input, Func<Invoice, List<Record>, Task>? afterRecords = null, Guid? fromQuote = null)
     {
         var settings = await db.SettingsAsync();
         Db.Require(input.Kind is InvoiceKind.Invoice or InvoiceKind.Quotation, "Unknown document kind.");
         var lines = BuildLines(input, settings.VatRate);
-        await using var tx = await db.Database.BeginTransactionAsync();
+        await using var tx = await db.BeginAsync();
 
         var customerId = input.CustomerId;
         if (customerId == null && input.Kind == InvoiceKind.Invoice) customerId = (await WalkInCustomerAsync()).Id;
@@ -36,21 +36,20 @@ public sealed class InvoiceService(AppDbContext db, NumberService numbers, Ledge
             Date = input.Date, CustomerId = customerId, WalkIn = input.WalkIn?.Trim() ?? "", StaffId = input.StaffId, EnquiryId = input.EnquiryId,
             VatApplicable = input.VatApplicable, VatInclusive = input.VatInclusive && input.VatApplicable, VatRate = settings.VatRate,
             Note = input.Note ?? "", DueDate = input.DueDate, Lines = lines, SettingsVersion = settings.Version,
+            FromQuoteId = fromQuote, QuoteClaimId = fromQuote,
         };
         Totals(inv);
+        await BillToAsync(inv);
 
-        if (inv.Kind == InvoiceKind.Invoice && customerId is { } cid)
-        {
-            var ledger = await loader.LoadAsync();
-            var check = ledger.CreditCheck(cid, inv.Total);
-            Db.Require(check is not { Block: true }, (check?.Message ?? "") + " Saving is blocked — raise the credit limit or take payment first.");
-        }
-
+        var books = inv.Kind == InvoiceKind.Invoice ? await credit.LockAsync([customerId!.Value]) : null;
         inv.No = await numbers.NextAsync(inv.Kind == InvoiceKind.Invoice ? "INV" : "QUO");
         foreach (var l in inv.Lines) l.InvoiceId = inv.Id;
         db.Invoices.Add(inv);
-        var recs = inv.Kind == InvoiceKind.Invoice ? await SyncRecordsAsync(inv, settings) : [];
+        // quick entry has its own check, and a quotation keeps the price it promised
+        var prices = settings.AutoRules && afterRecords == null && fromQuote == null ? await CheckPricesAsync(inv, inv.Lines, input.OverrideReason) : [];
+        var recs = inv.Kind == InvoiceKind.Invoice ? await SyncRecordsAsync(inv, settings, prices) : [];
         if (afterRecords != null) await afterRecords(inv, recs);
+        if (books != null) CreditService.Require(books, customerId!.Value, CreditService.Owed(books, recs, customerId.Value));
 
         if (input.Paid > 0 && inv.Kind == InvoiceKind.Invoice)
         {
@@ -69,45 +68,69 @@ public sealed class InvoiceService(AppDbContext db, NumberService numbers, Ledge
     public async Task<Invoice> UpdateAsync(Guid id, InvoiceInput input)
     {
         var settings = await db.SettingsAsync();
+        await using var tx = await db.BeginAsync();
+        await LockAsync(id);
         var inv = await db.Invoices.Include(i => i.Lines).FirstOrDefaultAsync(i => i.Id == id) ?? throw new BusinessRuleException("Invoice not found.");
+        Db.Expect(inv, input.Version);
         Db.Require(inv.Status is not (InvoiceStatus.Void or InvoiceStatus.Converted), $"{inv.No} can't be edited (cancelled or converted).");
         await RequireMayChangeEntriesAsync(id, settings);
-        var newLines = BuildLines(input, settings.VatRate);
+        // an issued invoice keeps the VAT rate it was issued with (GAP-019); a quotation follows today's rate
+        var rate = inv.Kind == InvoiceKind.Invoice ? inv.VatRate : settings.VatRate;
+        var newLines = BuildLines(input, rate);
+        var was = inv.Lines.ToDictionary(l => l.Id, l => (l.Description, l.Qty, l.GovFee, l.ServiceFee, l.Discount));
+        var basis = (inv.Date, inv.CustomerId);
+        var before = (await db.Records.AsNoTracking().Where(r => r.InvoiceId == id).ToListAsync(), Customer: inv.CustomerId);
 
         inv.Date = input.Date; inv.StaffId = input.StaffId; inv.Note = input.Note ?? ""; inv.DueDate = input.DueDate;
         inv.WalkIn = input.WalkIn?.Trim() ?? "";
         if (input.CustomerId != null || inv.Kind == InvoiceKind.Quotation) inv.CustomerId = input.CustomerId;
-        inv.VatApplicable = input.VatApplicable; inv.VatInclusive = input.VatInclusive && input.VatApplicable; inv.VatRate = settings.VatRate;
+        inv.VatApplicable = input.VatApplicable; inv.VatInclusive = input.VatInclusive && input.VatApplicable; inv.VatRate = rate;
+        inv.Revision++;
+        if (inv.Kind == InvoiceKind.Quotation || inv.CustomerId != before.Customer) await BillToAsync(inv);
 
         var keep = newLines.Where(l => inv.Lines.Any(x => x.Id == l.Id)).Select(l => l.Id).ToHashSet();
         foreach (var old in inv.Lines.Where(x => !keep.Contains(x.Id)).ToList()) { inv.Lines.Remove(old); db.InvoiceLines.Remove(old); }
         foreach (var nl in newLines)
         {
             var ex = inv.Lines.FirstOrDefault(x => x.Id == nl.Id);
-            if (ex == null) { nl.Id = Guid.NewGuid(); nl.InvoiceId = inv.Id; inv.Lines.Add(nl); continue; }
+            // db.Add as well: its id is set already, so EF would take it for a saved row
+            if (ex == null) { nl.Id = Guid.NewGuid(); nl.InvoiceId = inv.Id; inv.Lines.Add(nl); db.Add(nl); continue; }
             ex.Position = nl.Position; ex.Description = nl.Description; ex.ApplicationNo = nl.ApplicationNo; ex.Qty = nl.Qty;
             ex.GovFee = nl.GovFee; ex.ServiceFee = nl.ServiceFee; ex.Discount = nl.Discount; ex.ExpiryDate = nl.ExpiryDate; ex.DueDate = nl.DueDate;
         }
         Totals(inv);
-        if (inv.Kind == InvoiceKind.Invoice) await SyncRecordsAsync(inv, settings);
+        // the rules are asked again only for lines where something they depend on was changed
+        var prices = settings.AutoRules ? await CheckPricesAsync(inv, inv.Lines.Where(l => basis != (inv.Date, inv.CustomerId) || !was.TryGetValue(l.Id, out var w) || w != (l.Description, l.Qty, l.GovFee, l.ServiceFee, l.Discount)), input.OverrideReason) : [];
+        if (inv.Kind == InvoiceKind.Invoice)
+        {
+            var recs = await SyncRecordsAsync(inv, settings, prices);
+            if (inv.CustomerId is { } cid && await credit.LockAsync([cid]) is { } books
+                && CreditService.Owed(books, recs, cid) - CreditService.Owed(books, before.Item1, cid) is > 0 and var extra) CreditService.Require(books, cid, extra);
+        }
         await db.SaveChangesAsync();
+        await tx.CommitAsync();
         return inv;
     }
 
     public async Task<Invoice> ConvertAsync(Guid quoteId)
     {
+        // one transaction with a lock: a second click or a second person waits here and then finds the quotation converted (GAP-013)
+        await using var tx = await db.BeginAsync();
+        await LockAsync(quoteId);
         var q = await db.Invoices.Include(i => i.Lines).FirstOrDefaultAsync(i => i.Id == quoteId) ?? throw new BusinessRuleException("Quotation not found.");
         Db.Require(q.Kind == InvoiceKind.Quotation && q.Status == InvoiceStatus.Draft, "Only draft quotations can be converted.");
         var inv = await CreateAsync(new InvoiceInput(InvoiceKind.Invoice, Db.Today(), q.CustomerId, q.WalkIn, q.StaffId, q.VatApplicable, false, q.Note, q.DueDate, q.EnquiryId,
-            q.Lines.OrderBy(l => l.Position).Select(l => new InvoiceLineInput(null, l.Description, l.ApplicationNo, l.Qty, l.GovFee, l.ServiceFee, l.Discount, l.ExpiryDate, l.DueDate)).ToList()));
-        inv.FromQuoteId = q.Id;
+            q.Lines.OrderBy(l => l.Position).Select(l => new InvoiceLineInput(null, l.Description, l.ApplicationNo, l.Qty, l.GovFee, l.ServiceFee, l.Discount, l.ExpiryDate, l.DueDate)).ToList()), fromQuote: q.Id);
         q.Status = InvoiceStatus.Converted; q.ConvertedToId = inv.Id;
         await db.SaveChangesAsync();
+        await tx.CommitAsync();
         return inv;
     }
 
     public async Task VoidAsync(Guid id)
     {
+        await using var tx = await db.BeginAsync();
+        await LockAsync(id);
         var inv = await db.Invoices.GetAsync(id, "Invoice");
         Db.Require(inv.Status is not (InvoiceStatus.Void or InvoiceStatus.Converted), "Already cancelled or converted.");
         if (inv.Kind == InvoiceKind.Invoice)
@@ -117,6 +140,7 @@ public sealed class InvoiceService(AppDbContext db, NumberService numbers, Ledge
         inv.Status = InvoiceStatus.Void; inv.VoidedAt = DateTimeOffset.UtcNow;
         foreach (var r in await db.Records.Where(r => r.InvoiceId == id).ToListAsync()) r.DeletedAt = DateTimeOffset.UtcNow;
         await db.SaveChangesAsync();
+        await tx.CommitAsync();
     }
 
     public async Task<Invoice> QuickEntryAsync(QuickEntryInput q)
@@ -128,7 +152,14 @@ public sealed class InvoiceService(AppDbContext db, NumberService numbers, Ledge
         {
             var name = q.NewCustomer.Trim();
             var ex = await db.Customers.FirstOrDefaultAsync(c => c.Name.ToLower() == name.ToLower());
-            if (ex == null) { ex = new Customer { Name = name }; db.Customers.Add(ex); await db.SaveChangesAsync(); }
+            if (ex == null)
+            {
+                await using var tx = await db.BeginAsync();
+                await db.LockBusinessAsync(); // the same name can be in a list of opening balances that is being saved now
+                ex = await db.Customers.FirstOrDefaultAsync(c => c.Name.ToLower() == name.ToLower());
+                if (ex == null) { ex = new Customer { Name = name }; db.Customers.Add(ex); await db.SaveChangesAsync(); }
+                await tx.CommitAsync();
+            }
             customerId = ex.Id;
         }
         var pkg = await db.Packages.FirstOrDefaultAsync(p => p.Name.ToLower() == q.Application.Trim().ToLower());
@@ -156,7 +187,7 @@ public sealed class InvoiceService(AppDbContext db, NumberService numbers, Ledge
                     Db.Require(a.Discount is null or 0, $"The rules give a discount on {a.Service}. Use an invoice or single entries for this package.");
                     (r.AgentCommission, r.AgentFee) = (a.Commission ?? 0, a.AgentFee ?? 0);
                 }
-                await rules.ApplyAsync(r, r.Application, pkg != null ? 0 : q.CusDiscount, q.OverrideReason, pkg != null ? r.Application + ": " : "");
+                await rules.ApplyAsync(r, r.Application, pkg != null ? null : q.ServiceCharge, pkg != null ? 0 : q.CusDiscount, q.OverrideReason, pkg != null ? r.Application + ": " : "");
             }
         });
     }
@@ -165,31 +196,44 @@ public sealed class InvoiceService(AppDbContext db, NumberService numbers, Ledge
     {
         var settings = await db.SettingsAsync();
         var customers = await db.Customers.AsNoTracking().ToDictionaryAsync(c => c.Id);
-        var count = 0;
-        await using var tx = await db.Database.BeginTransactionAsync();
+        var recs = new List<Record>();
+        await using var tx = await db.BeginAsync();
         foreach (var (row, i) in rows.Select((r, i) => (r, i)))
         {
             if (row.Application.Trim() == "" && row.Amount == 0 && row.ServiceCharge == 0) continue;
             Db.Require(customers.TryGetValue(row.CustomerId, out var cust), $"Row {i + 1}: choose the customer.");
-            var vat = row.Vat && cust!.VatApplicable ? R2((row.ServiceCharge - row.CusDiscount) * settings.VatRate / 100) : 0;
+            var vat = row.Vat && cust!.VatApplicable ? R2((R2(row.ServiceCharge) - R2(row.CusDiscount)) * settings.VatRate / 100) : 0;
             var rec = new Record
             {
-                Kind = RecordKind.Entry, TxnNo = await numbers.NextAsync("BILL"), Date = row.Date, CustomerId = row.CustomerId, StaffId = row.StaffId,
+                Kind = RecordKind.Entry, Date = row.Date, CustomerId = row.CustomerId, StaffId = row.StaffId,
                 Application = row.Application.Trim() == "" ? "Service" : row.Application.Trim(), ApplicationNo = row.ApplicationNo ?? "",
                 Amount = R2(row.Amount), CashBookId = row.CashBookId, AgentId = row.AgentId, CusDiscount = R2(row.CusDiscount), ServiceCharge = R2(row.ServiceCharge),
                 VatAmount = vat, AgentCommission = R2(row.AgentCommission), AgentFee = R2(row.AgentFee), Status = Db.NewStatus(settings),
             };
-            if (settings.AutoRules) await rules.ApplyAsync(rec, rec.Application, rec.CusDiscount, row.OverrideReason, $"Row {i + 1}: ");
-            db.Records.Add(rec);
-            count++;
+            if (settings.AutoRules) await rules.ApplyAsync(rec, rec.Application, rec.ServiceCharge, rec.CusDiscount, row.OverrideReason, $"Row {i + 1}: ");
+            Db.Require(EntryRules.Problem(rec, null) is null, $"Row {i + 1}: {EntryRules.Problem(rec, null)}");
+            recs.Add(rec);
         }
-        Db.Require(count > 0, "Nothing to save — fill at least one row.");
+        Db.Require(recs.Count > 0, "Nothing to save — fill at least one row.");
+        if (await credit.LockAsync(recs.Select(r => r.CustomerId!.Value)) is { } books)
+            foreach (var customer in recs.Select(r => r.CustomerId!.Value).Distinct()) CreditService.Require(books, customer, CreditService.Owed(books, recs, customer));
+        foreach (var rec in recs) { rec.TxnNo = await numbers.NextAsync("BILL"); db.Records.Add(rec); }
         await db.SaveChangesAsync();
         await tx.CommitAsync();
-        return count;
+        return recs.Count;
     }
 
     // ---------- helpers ----------
+    /// <summary>One change of this document at a time; the row is read again after the lock.</summary>
+    public Task LockAsync(Guid id) => db.Database.ExecuteSqlAsync($"SELECT 1 FROM invoices WHERE id = {id} FOR UPDATE");
+
+    /// <summary>The customer's details at issue. A later change of the customer does not rewrite the document (GAP-068).</summary>
+    private async Task BillToAsync(Invoice inv)
+    {
+        var c = inv.CustomerId is { } id ? await db.Customers.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id) : null;
+        (inv.BillToName, inv.BillToTrn, inv.BillToAddress) = (c?.Name ?? "", c?.VatTrn ?? "", c?.Address ?? "");
+    }
+
     /// <summary>Changing or cancelling an invoice changes its entries, so an approved entry protects the whole invoice (GAP-012).</summary>
     private async Task RequireMayChangeEntriesAsync(Guid invoiceId, TenantSettings settings)
     {
@@ -202,7 +246,8 @@ public sealed class InvoiceService(AppDbContext db, NumberService numbers, Ledge
         var lines = input.Lines.Where(l => !string.IsNullOrWhiteSpace(l.Description)).Select((l, i) => new InvoiceLine
         {
             Id = l.Id ?? Guid.NewGuid(), Position = i, Description = l.Description.Trim(), ApplicationNo = l.ApplicationNo?.Trim() ?? "",
-            Qty = l.Qty > 0 ? l.Qty : 1, GovFee = R2(l.GovFee),
+            Qty = R2(l.Qty) > 0 ? R2(l.Qty) : 1, // the database keeps two decimals, so the total is made from the same quantity
+            GovFee = R2(l.GovFee),
             ServiceFee = incl ? NetOfVat(l.ServiceFee, rate) : R2(l.ServiceFee),
             Discount = incl ? NetOfVat(l.Discount, rate) : R2(l.Discount),
             ExpiryDate = l.ExpiryDate, DueDate = l.DueDate,
@@ -225,8 +270,15 @@ public sealed class InvoiceService(AppDbContext db, NumberService numbers, Ledge
         inv.Total = R2(inv.ServiceSubtotal - inv.DiscountTotal + inv.Vat + inv.GovSubtotal);
     }
 
+    private async Task<Dictionary<Guid, (Guid? Service, string Snapshot)>> CheckPricesAsync(Invoice inv, IEnumerable<InvoiceLine> lines, string? reason)
+    {
+        var used = new Dictionary<Guid, (Guid?, string)>();
+        foreach (var l in lines.OrderBy(l => l.Position).ToList()) used[l.Id] = await rules.CheckLineAsync(inv, l, reason);
+        return used;
+    }
+
     /// <summary>Keeps one Record per invoice line. Agent, cash book, commission and work status stay as they were.</summary>
-    private async Task<List<Record>> SyncRecordsAsync(Invoice inv, TenantSettings settings)
+    private async Task<List<Record>> SyncRecordsAsync(Invoice inv, TenantSettings settings, Dictionary<Guid, (Guid? Service, string Snapshot)> prices)
     {
         var existing = await db.Records.Where(r => r.InvoiceId == inv.Id).ToListAsync();
         var result = new List<Record>();
@@ -242,6 +294,7 @@ public sealed class InvoiceService(AppDbContext db, NumberService numbers, Ledge
             r.Application = l.Description; r.ApplicationNo = l.ApplicationNo;
             r.Amount = R2(l.Qty * l.GovFee); r.ServiceCharge = R2(l.Qty * l.ServiceFee); r.CusDiscount = R2(l.Discount); r.VatAmount = l.Vat;
             r.DueDate = l.DueDate ?? inv.DueDate; r.ExpiryDate = l.ExpiryDate;
+            if (prices.TryGetValue(l.Id, out var used)) (r.ServiceItemId, r.RuleSnapshot) = used;
             result.Add(r);
         }
         var lineIds = inv.Lines.Select(l => l.Id).ToHashSet();

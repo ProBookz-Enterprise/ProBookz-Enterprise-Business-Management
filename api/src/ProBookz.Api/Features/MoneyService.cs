@@ -8,7 +8,7 @@ using static ProBookz.Application.Ledger.Calc;
 namespace ProBookz.Api.Features;
 
 public sealed record AllocationInput(Guid TargetId, decimal Amount);
-public sealed record PaymentInput(string FromType, Guid FromId, string ToType, Guid ToId, decimal Amount, DateOnly Date, string? Note, List<AllocationInput>? Allocations);
+public sealed record PaymentInput(string FromType, Guid FromId, string ToType, Guid ToId, decimal Amount, DateOnly Date, string? Note, List<AllocationInput>? Allocations, uint? Version = null);
 
 public sealed class MoneyService(AppDbContext db, NumberService numbers)
 {

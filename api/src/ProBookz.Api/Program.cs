@@ -26,6 +26,7 @@ builder.Services.AddScoped<NumberService>();
 builder.Services.AddScoped<LedgerLoader>();
 builder.Services.AddScoped<InvoiceService>();
 builder.Services.AddScoped<MoneyService>();
+builder.Services.AddScoped<CreditService>();
 builder.Services.AddScoped<SettingsService>();
 builder.Services.AddScoped<RuleService>();
 builder.Services.AddScoped<OpeningService>();
@@ -73,6 +74,7 @@ app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseMiddleware<SessionMiddleware>();
+app.Use(SaveOnceFilter.HashBody);
 if (app.Environment.IsDevelopment()) app.MapOpenApi();
 
 app.MapHealthEndpoints();

@@ -72,6 +72,20 @@ public class AuditLog : TenantEntity
     public string Changes { get; set; } = "{}";
 }
 
+/// <summary>
+/// The answer to a saving request that came with an Idempotency-Key. The same key again gives the same answer and saves nothing (GAP-027).
+/// Written in the same transaction as the data, kept for 30 days, not part of the backup.
+/// </summary>
+public class SavedRequest : TenantEntity
+{
+    public string Key { get; set; } = "";
+    public Guid? UserId { get; set; }
+    /// <summary>Path and SHA-256 of the body: another request with this key is refused.</summary>
+    public string Request { get; set; } = "";
+    public int Status { get; set; }
+    public string Response { get; set; } = "";
+}
+
 /// <summary>Per-tenant document numbers (INV, QUO, PAY, BILL, ADJ, ENQ). Incremented atomically in SQL.</summary>
 public class NumberSeries
 {

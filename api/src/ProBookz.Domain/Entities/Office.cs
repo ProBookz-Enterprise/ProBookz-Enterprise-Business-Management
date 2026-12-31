@@ -99,8 +99,9 @@ public class Rent : TenantEntity
     public bool Archived { get; set; }
 }
 
-public class Bill : TenantEntity
+public class Bill : TenantEntity, IVersioned
 {
+    public uint RowVersion { get; set; }
     public string Name { get; set; } = "";
     public string Provider { get; set; } = "";
     public string AccountNo { get; set; } = "";
@@ -115,8 +116,9 @@ public class Bill : TenantEntity
     public bool Archived { get; set; }
 }
 
-public class ChequeIn : TenantEntity
+public class ChequeIn : TenantEntity, IVersioned
 {
+    public uint RowVersion { get; set; }
     public Guid CustomerId { get; set; }
     public string ChequeNo { get; set; } = "";
     public string Bank { get; set; } = "";
@@ -134,8 +136,9 @@ public class ChequeIn : TenantEntity
     public string BounceReason { get; set; } = "";
 }
 
-public class ChequeOut : TenantEntity
+public class ChequeOut : TenantEntity, IVersioned
 {
+    public uint RowVersion { get; set; }
     public Guid CashBookId { get; set; }
     public string ChequeNo { get; set; } = "";
     public string Payee { get; set; } = "";

@@ -10,7 +10,7 @@ public sealed record InvoicePaymentState(decimal Total, decimal Paid, decimal Ou
 public sealed record AgentBalance(decimal Payable, decimal Receivable);
 public sealed record CreditCheckResult(bool Block, string Message);
 public sealed record ReferralEarning(ReferralGroup Group, Record Record, decimal Amount);
-public sealed record BusinessPl(List<Record> Records, List<Expense> Expenses, decimal Profit, decimal Referral, decimal ExpenseTotal, decimal Net);
+public sealed record BusinessPl(List<Record> Records, List<Expense> Expenses, decimal Profit, decimal Referral, decimal ExpenseTotal, decimal Net, decimal ReferralNotFinished);
 public sealed record VatPeriod(DateOnly Start, DateOnly End, DateOnly Due, string Label);
 public sealed record VatSummary(List<Record> Records, List<Expense> Expenses, decimal Output, decimal Taxable, decimal Input, decimal Net);
 
@@ -68,8 +68,7 @@ public sealed partial class Ledger
         var sign = CbSign(cb);
         bool ok(DateOnly d) => asOf == null || d <= asOf;
         var t = CbOpeningOwed(cb);
-        var dummy = cb.IsCustomerCard || cb.IsServiceAgentCard;
-        foreach (var r in S.Records) if (r.CashBookId == id && Counted(r) && ok(r.Date)) t += -(dummy ? 0 : r.Amount) * sign;
+        foreach (var r in S.Records) if (r.CashBookId == id && Counted(r) && ok(r.Date)) t += BookEffect(r) * sign;
         foreach (var p in S.Payments)
         {
             if (!ok(p.Date)) continue;
@@ -236,9 +235,12 @@ public sealed partial class Ledger
         var recs = S.Records.Where(r => inR(r.Date) && Reportable(r)).ToList();
         var exp = S.Expenses.Where(e => e.Type == ExpenseType.Expense && !IsReferralPayout(e) && inR(e.Date)).ToList();
         var profit = recs.Sum(RecognizedProfit);
-        var referral = ReferralEarnings(recs).Sum(x => x.Amount);
+        var earned = ReferralEarnings(recs);
+        var referral = earned.Sum(x => x.Amount);
+        // P7 (PB-D05): a fixed commission counts from the day of the entry, even while the work is open. Shown apart until the owner decides.
+        var notFinished = earned.Where(x => EarnedOn(x.Record) == null).Sum(x => x.Amount);
         var expenses = exp.Sum(PlAmount);
-        return new BusinessPl(recs, exp, R2(profit), R2(referral), R2(expenses), R2(profit - referral - expenses));
+        return new BusinessPl(recs, exp, R2(profit), R2(referral), R2(expenses), R2(profit - referral - expenses), R2(notFinished));
     }
 
     public static VatPeriod VatPeriodOf(DateOnly date, int endMonth)

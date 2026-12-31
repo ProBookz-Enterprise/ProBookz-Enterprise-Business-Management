@@ -6,7 +6,7 @@ namespace ProBookz.Application.Ledger;
 /// Everything the ledger needs for one tenant, loaded once per request (read-only).
 /// For very large tenants the heavy reports can later move to SQL views; the formulas stay the same.
 /// </summary>
-public sealed class LedgerSnapshot
+public sealed record LedgerSnapshot
 {
     public required TenantSettings Settings { get; init; }
     public List<CashBook> CashBooks { get; init; } = [];

@@ -58,7 +58,7 @@ public static class AdminEndpoints
         {
             var email = (input.Email ?? "").Trim().ToLowerInvariant();
             var user = await db.Users.FirstOrDefaultAsync(u => u.Email == email) ?? throw new BusinessRuleException("No user with this email.");
-            await using var tx = await db.Database.BeginTransactionAsync();
+            await using var tx = await db.BeginAsync();
             var link = await AuthEndpoints.CreateResetLinkAsync(db, cfg, user.Id, tc.UserId ?? Guid.Empty);
             foreach (var m in await db.Memberships.AsNoTracking().Where(x => x.UserId == user.Id && x.Active).ToListAsync())
             {

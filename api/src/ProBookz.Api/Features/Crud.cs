@@ -22,6 +22,8 @@ public sealed class CrudOptions<T> where T : TenantEntity
     /// <summary>Runs before the new values are copied, in the same transaction (saved row, new values).</summary>
     public Func<T, T, AppDbContext, Task>? BeforeUpdate { get; init; }
     public Func<T, AppDbContext, Task>? BeforeDelete { get; init; }
+    /// <summary>Lists with opening balances: wait for a running save of opening balances, and the other way round.</summary>
+    public bool LockAccounts { get; init; }
     /// <summary>For archivable tables: a reason why this row can't be archived now.</summary>
     public Func<T, AppDbContext, Task<string?>>? CanArchive { get; init; }
     /// <summary>Writes the whole row, old and new, to the audit log (rows with inner lists, which the normal audit does not see).</summary>
@@ -35,7 +37,7 @@ public sealed class CrudOptions<T> where T : TenantEntity
 /// <summary>Standard list/get/create/update/delete for simple tables (lists, documents, office items…).</summary>
 public static class Crud
 {
-    private static readonly HashSet<string> Protected = ["Id", "TenantId", "CreatedAt", "DeletedAt", "UserId", nameof(IArchivable.ArchivedAt), nameof(IArchivable.ArchiveReason)];
+    private static readonly HashSet<string> Protected = ["Id", "TenantId", "CreatedAt", "DeletedAt", "UserId", nameof(IArchivable.ArchivedAt), nameof(IArchivable.ArchiveReason), nameof(IVersioned.RowVersion)];
 
     public static RouteGroupBuilder MapCrud<T>(this RouteGroupBuilder parent, string path, CrudOptions<T>? options = null) where T : TenantEntity
     {
@@ -62,6 +64,8 @@ public static class Crud
             body.Id = Guid.NewGuid();
             body.TenantId = db.TenantId;
             body.CreatedAt = DateTimeOffset.UtcNow;
+            await using var tx = await db.BeginAsync();
+            if (o.LockAccounts) await db.LockBusinessAsync();
             if (body is ISoftDelete sd) sd.DeletedAt = null;
             if (body is IArchivable ar) { ar.ArchivedAt = null; ar.ArchiveReason = ""; }
             if (o.Guard?.Invoke(null, body, db.Tenant) is { } no) return Results.BadRequest(new { error = no });
@@ -70,18 +74,21 @@ public static class Crud
             db.Add(body);
             if (o.AuditWhole) db.AddAudit("added", typeof(T).Name, body.Id, body);
             await db.SaveChangesAsync();
+            await tx.CommitAsync();
             return Results.Ok(body);
         };
         var post = g.MapPost("", onPost);
 
         Delegate onPut = async (Guid id, T body, AppDbContext db) =>
         {
+            await using var tx = await db.BeginAsync();
+            if (o.LockAccounts) await db.LockBusinessAsync();
             var existing = await rows(db).FirstOrDefaultAsync(x => x.Id == id);
             if (existing == null) return Results.NotFound();
+            if (existing is IVersioned saved && body is IVersioned { RowVersion: > 0 } sent) Db.Expect(saved, sent.RowVersion);
             if (existing is IArchivable { ArchivedAt: not null }) return Results.BadRequest(new { error = "This is archived. Restore it before you change it." });
             if (o.Guard?.Invoke(existing, body, db.Tenant) is { } no) return Results.BadRequest(new { error = no });
             var before = o.AuditWhole ? System.Text.Json.JsonSerializer.SerializeToNode(existing) : null;
-            await using var tx = await db.Database.BeginTransactionAsync();
             if (o.BeforeUpdate != null) await o.BeforeUpdate(existing, body, db);
             CopyInto(existing, body);
             if (o.Validate != null && await o.Validate(existing, db) is { } err) return Results.BadRequest(new { error = err });
@@ -94,6 +101,8 @@ public static class Crud
 
         var del = g.MapDelete("{id:guid}", async (Guid id, AppDbContext db) =>
         {
+            await using var tx = await db.BeginAsync();
+            if (o.LockAccounts) await db.LockBusinessAsync();
             var existing = await rows(db).FirstOrDefaultAsync(x => x.Id == id);
             if (existing == null) return Results.NotFound();
             if (o.CanDelete != null && await o.CanDelete(existing, db) is { } err) return Results.BadRequest(new { error = err });
@@ -102,6 +111,7 @@ public static class Crud
             if (existing is ISoftDelete sd) sd.DeletedAt = DateTimeOffset.UtcNow;
             else db.Remove(existing);
             await db.SaveChangesAsync();
+            await tx.CommitAsync();
             return Results.NoContent();
         });
 
@@ -109,6 +119,8 @@ public static class Crud
         {
             var archive = g.MapPost("{id:guid}/archive", async (Guid id, ArchiveInput input, AppDbContext db) =>
             {
+                await using var tx = await db.BeginAsync();
+                if (o.LockAccounts) await db.LockBusinessAsync();
                 var x = await rows(db).FirstOrDefaultAsync(r => r.Id == id);
                 if (x == null) return Results.NotFound();
                 var a = (IArchivable)x;
@@ -121,6 +133,7 @@ public static class Crud
                 }
                 (a.ArchivedAt, a.ArchiveReason) = input.Archive ? ((DateTimeOffset?)DateTimeOffset.UtcNow, reason) : (null, "");
                 await db.SaveChangesAsync();
+                await tx.CommitAsync();
                 return Results.Ok(x);
             });
             if ((o.WriteRoles ?? o.ReadRoles) is { } roles) archive.RequireRoles(roles);

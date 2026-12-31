@@ -1,7 +1,7 @@
 namespace ProBookz.Domain.Entities;
 
 /// <summary>One transaction line: a bulk/quick entry or one line of an invoice. All balances are computed from these.</summary>
-public class Record : TenantEntity, ISoftDelete
+public class Record : TenantEntity, ISoftDelete, IVersioned
 {
     public string Kind { get; set; } = RecordKind.Entry;
     public string TxnNo { get; set; } = "";
@@ -40,10 +40,39 @@ public class Record : TenantEntity, ISoftDelete
     public Guid? BeneficiaryId { get; set; }
     /// <summary>The customer's PRO for this work.</summary>
     public Guid? RepresentativeId { get; set; }
+    /// <summary>When and by whom each decision was made. Empty for entries that needed no approval and for decisions made before P03.</summary>
+    public DateTimeOffset? ManagerApprovedAt { get; set; }
+    public Guid? ManagerApprovedBy { get; set; }
+    public DateTimeOffset? FinalApprovedAt { get; set; }
+    public Guid? FinalApprovedBy { get; set; }
+    public DateTimeOffset? RejectedAt { get; set; }
+    public Guid? RejectedBy { get; set; }
     public DateTimeOffset? DeletedAt { get; set; }
+    public uint RowVersion { get; set; }
+
+    // ---------- states: pending → manager_approved → cfo_approved; rejected from any of them; restored = back to the start ----------
+
+    /// <summary>One step further: first the manager's approval, then the final one.</summary>
+    public void Approve(Guid? user, DateTimeOffset now)
+    {
+        if (Status == RecordStatus.Pending) (Status, ManagerApprovedAt, ManagerApprovedBy) = (RecordStatus.ManagerApproved, now, user);
+        else if (Status == RecordStatus.ManagerApproved) (Status, FinalApprovedAt, FinalApprovedBy) = (RecordStatus.CfoApproved, now, user);
+        else throw new InvalidOperationException("Nothing to approve.");
+    }
+
+    public void Reject(Guid? user, DateTimeOffset now, string reason) => (Status, RejectReason, RejectedAt, RejectedBy) = (RecordStatus.Rejected, reason, now, user);
+
+    /// <summary>A rejected entry starts again; earlier approvals do not count any more (the audit log keeps them).</summary>
+    public void Restore(string status)
+    {
+        (Status, RejectReason, RejectedAt, RejectedBy) = (status, "", null, null);
+        (ManagerApprovedAt, ManagerApprovedBy, FinalApprovedAt, FinalApprovedBy) = (null, null, null, null);
+    }
+
+    public Record Copy() => (Record)MemberwiseClone();
 }
 
-public class Invoice : TenantEntity, ISoftDelete
+public class Invoice : TenantEntity, ISoftDelete, IVersioned
 {
     public string Kind { get; set; } = InvoiceKind.Invoice;
     public string No { get; set; } = "";
@@ -60,6 +89,8 @@ public class Invoice : TenantEntity, ISoftDelete
     public DateOnly? DueDate { get; set; }
     public Guid? FromQuoteId { get; set; }
     public Guid? ConvertedToId { get; set; }
+    /// <summary>The quotation this invoice was made from. Unique in the database, so a quotation gives one invoice only (GAP-013).</summary>
+    public Guid? QuoteClaimId { get; set; }
     public decimal ServiceSubtotal { get; set; }
     public decimal GovSubtotal { get; set; }
     public decimal DiscountTotal { get; set; }
@@ -67,8 +98,15 @@ public class Invoice : TenantEntity, ISoftDelete
     public decimal Total { get; set; }
     /// <summary>Settings version at issue: an old document keeps the business name and wording it was issued with.</summary>
     public int SettingsVersion { get; set; }
+    /// <summary>Customer details as they were at issue. Empty on documents from before P03: then the present ones are shown.</summary>
+    public string BillToName { get; set; } = "";
+    public string BillToTrn { get; set; } = "";
+    public string BillToAddress { get; set; } = "";
+    /// <summary>Goes up with every edit. 0 = never edited since P03.</summary>
+    public int Revision { get; set; }
     public DateTimeOffset? VoidedAt { get; set; }
     public DateTimeOffset? DeletedAt { get; set; }
+    public uint RowVersion { get; set; }
     public List<InvoiceLine> Lines { get; set; } = [];
 }
 

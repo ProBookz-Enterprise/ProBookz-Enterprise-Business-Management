@@ -25,7 +25,6 @@ const SETTINGS_GROUPS: [string, string, FieldSpec[]][] = [
     { k: "defaultAgentFee", l: "Default agent fee", t: "number" }, { k: "defaultCommissionSettlement", l: "New agents: commission", t: "select", o: [["deducted", "Deducted"], ["deferred", "Paid later"]], req: true },
     { k: "expiryWarningDays", l: "Warn about expiry days before", t: "number", step: "1" },
     { k: "approvals", l: "New entries need approval (manager, then owner/CFO)", t: "check", wide: true },
-    { k: "autoRules", l: "Use the approved service rules for commission, agent fee and discount", t: "check", wide: true },
     { k: "hideUnapproved", l: "Reports show approved entries only", t: "check", wide: true },
   ]],
   ["lists", "Lists", [
@@ -59,7 +58,7 @@ export function SettingsPage() {
     const ask = !can(...APPROVERS) && Object.keys(changes).some((k) => history.data?.needApproval.includes(k));
     try {
       if (!ask && plan.from <= todayStr() && !plan.reason.trim()) { saved(await api.put<Settings>("/settings", v)); toastOk("Settings saved."); return; }
-      const r = await api.post<{ status: string }>("/settings/revisions", { changes, effectiveFrom: plan.from, reason: plan.reason });
+      const r = await api.post<{ status: string }>("/settings/revisions", { changes, effectiveFrom: plan.from, reason: plan.reason, version: data.version });
       saved(await api.get<Settings>("/settings"));
       toastOk(t(r.status === "applied" ? "set.saved" : r.status === "scheduled" ? "set.planned" : "set.sent", { date: fmtDate(plan.from) }));
     } catch (e) { toastErr(e); }
@@ -82,17 +81,17 @@ export function SettingsPage() {
   );
 }
 
-interface Revision { id: string; version: number | null; status: string; effectiveFrom: string; changes: Record<string, { from: unknown; to: unknown }>; reason: string; decisionNote: string; createdAt: string; appliedAt: string | null; proposedBy: string; decidedBy: string }
+interface Revision { id: string; version: number | null; status: string; effectiveFrom: string; changes: Record<string, { from: unknown; to: unknown; askedFrom?: unknown }>; now: Record<string, unknown> | null; reason: string; decisionNote: string; createdAt: string; appliedAt: string | null; proposedBy: string; decidedBy: string }
 interface History { version: number; missing: string[]; needApproval: string[]; revisions: Revision[] }
-const fieldName = (k: string) => k === "prefixes" ? "Number prefixes" : SETTINGS_GROUPS.flatMap((g) => g[2]).find((f) => f.k === k)?.l ?? k;
+const fieldName = (k: string) => k === "prefixes" ? "Number prefixes" : k === "autoRules" ? t("set.autoRules") : SETTINGS_GROUPS.flatMap((g) => g[2]).find((f) => f.k === k)?.l ?? k;
 const fieldValue = (v: unknown): string => v === true ? t("set.yes") : v === false ? t("set.no") : Array.isArray(v) ? v.join(", ") || "—" : v && typeof v === "object" ? Object.entries(v).map(([k, x]) => `${k}: ${x}`).join(", ") : String(v ?? "") || "—";
 
 function SettingsHistory({ h, error, done }: { h: History | undefined; error: string | null; done: () => void }) {
   const { can } = useAuth();
-  const decide = (r: Revision, d: string, ok: Key) => act(() => api.post(`/settings/revisions/${r.id}/${d}`, {}), t(ok)).then((x) => { if (x) done(); });
+  const decide = (r: Revision, d: string, ok: Key) => act(() => api.post(`/settings/revisions/${r.id}/${d}`, d === "approve" && r.now ? { acceptVersion: h?.version } : {}), t(ok)).then((x) => { if (x) done(); });
   if (error) return <ErrorBox error={error} />;
   if (!h) return <Loading />;
-  const tone = { applied: "green", scheduled: "blue", proposed: "amber", rejected: "red", cancelled: "grey" } as unknown as Record<string, "green">;
+  const tone = { applied: "green", scheduled: "blue", proposed: "amber", rejected: "red", conflict: "red", cancelled: "grey" } as unknown as Record<string, "green">;
   return (
     <>
       {h.missing.length > 0 && <Card title={t("set.missing")}><ul>{h.missing.map((x) => <li key={x}>{x}</li>)}</ul></Card>}
@@ -100,11 +99,15 @@ function SettingsHistory({ h, error, done }: { h: History | undefined; error: st
         <p className="muted small">{t("set.historyHelp")}</p>
         <Table rows={h.revisions} rowKey={(r) => r.id} empty={t("set.noHistory")} cols={[
           { h: t("set.no."), c: (r) => r.version || "" }, { h: t("set.from"), c: (r) => fmtDate(r.effectiveFrom) }, { h: t("set.status"), c: (r) => <Badge text={t(`set.${r.status}` as Key)} tone={tone[r.status]} /> },
-          { h: t("set.change"), c: (r) => <>{Object.entries(r.changes).map(([k, c]) => <div key={k} className="small"><b>{fieldName(k)}:</b> {fieldValue(c.from)} → {fieldValue(c.to)}</div>)}</> },
-          { h: t("set.reason"), c: (r) => r.reason }, { h: t("set.by"), c: (r) => <>{r.proposedBy}<div className="small muted">{fmtDT(r.createdAt)}</div></> }, { h: t("set.decidedBy"), c: (r) => r.decidedBy },
+          { h: t("set.change"), c: (r) => <>{Object.entries(r.changes).map(([k, c]) => <div key={k} className="small"><b>{fieldName(k)}:</b> {fieldValue(c.from)} → {fieldValue(c.to)}{"askedFrom" in c && <span className="muted"> ({t("set.askedFrom", { value: fieldValue(c.askedFrom) })})</span>}
+            {r.now && k in r.now && <div className="neg">{t("set.now", { value: fieldValue(r.now[k]) })}</div>}</div>)}</> },
+          { h: t("set.reason"), c: (r) => <>{r.reason}{r.decisionNote && <div className="small muted">{r.decisionNote}</div>}</> }, { h: t("set.by"), c: (r) => <>{r.proposedBy}<div className="small muted">{fmtDT(r.createdAt)}</div></> }, { h: t("set.decidedBy"), c: (r) => r.decidedBy },
           { h: "", c: (r) => can(...APPROVERS) && <span className="row">
-            {r.status === "proposed" && <><button className="btn2 sm" onClick={() => decide(r, "approve", "set.approvedOk")}>{t("set.approve")}</button><button className="lnk red" onClick={() => decide(r, "reject", "set.rejectedOk")}>{t("set.reject")}</button></>}
-            {r.status === "scheduled" && <ConfirmButton label={t("set.cancel")} confirm={t("set.cancelAsk")} onClick={() => decide(r, "cancel", "set.cancelledOk")} />}
+            {(r.status === "proposed" || r.status === "conflict") && (r.now
+              ? <ConfirmButton label={t("set.approveNow")} confirm={t("set.approveNowAsk")} onClick={() => decide(r, "approve", "set.approvedOk")} />
+              : <button className="btn2 sm" onClick={() => decide(r, "approve", "set.approvedOk")}>{t("set.approve")}</button>)}
+            {r.status === "proposed" && <><button className="lnk red" onClick={() => decide(r, "reject", "set.rejectedOk")}>{t("set.reject")}</button></>}
+            {(r.status === "scheduled" || r.status === "conflict") && <ConfirmButton label={t("set.cancel")} confirm={t("set.cancelAsk")} onClick={() => decide(r, "cancel", "set.cancelledOk")} />}
           </span> },
         ]} />
       </Card>

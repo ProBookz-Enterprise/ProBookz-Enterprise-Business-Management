@@ -14,7 +14,7 @@ interface Rule {
 }
 export interface RuleAnswer { serviceId: string | null; service: string; category: string; serviceCharge: number | null; discount: number | null; commission: number | null; agentFee: number | null; notes: string[]; problem: string | null }
 export interface RuleQuery { service: string; amount: number; date: string; agentId?: string | null; customerId?: string | null }
-export const askRules = (q: RuleQuery) => api.get<{ on: boolean; answer: RuleAnswer }>(`/service-rules/resolve${qs({ ...q })}`).then((r) => r.answer);
+export const askRules = (q: RuleQuery) => api.get<{ on: boolean; answer: RuleAnswer | null }>(`/service-rules/resolve${qs({ ...q })}`).then((r) => r.answer);
 
 /** What the rules say for the job on the screen, a moment after typing stops. Null while rules are off or the service is empty. */
 export function useRuleAnswer(on: boolean, q: RuleQuery) {
@@ -23,7 +23,7 @@ export function useRuleAnswer(on: boolean, q: RuleQuery) {
   useEffect(() => {
     if (!key) return;
     let old = false;
-    const wait = setTimeout(() => { askRules(JSON.parse(key) as RuleQuery).then((answer) => { if (!old) setA({ key, answer }); }).catch(() => {}); }, 300);
+    const wait = setTimeout(() => { askRules(JSON.parse(key) as RuleQuery).then((answer) => { if (!old && answer) setA({ key, answer }); }).catch(() => {}); }, 300);
     return () => { old = true; clearTimeout(wait); };
   }, [key]);
   return a && a.key === key ? a.answer : null;
@@ -53,6 +53,8 @@ export function RulesPage() {
   const tab = query.get("tab") ?? "agent";
   const { data, error, reload } = useApi<Rule[]>("/service-rules");
   const [stopped, setStopped] = useState(false);
+  // "switch" or the rule that is being approved while the rules are on: both need to say who confirmed it
+  const [confirming, setConfirming] = useState<"switch" | Rule | null>(null);
   if (!lk) return <Page title={t("rule.title")}><Loading /></Page>;
   const kind = tab as Kind;
   const rows = data?.filter((r) => r.kind === kind && (stopped || r.status !== "stopped"));
@@ -66,7 +68,7 @@ export function RulesPage() {
     { h: t("rule.start"), c: (r) => fmtDate(r.effectiveFrom) }, { h: t("rule.status"), c: (r) => <Badge text={t(`rule.${r.status}`)} tone={tone[r.status]} /> },
     { h: "", c: (r) => (
       <span className="row">
-        {r.status === "draft" && can(...APPROVERS) && <button className="btn2 sm" onClick={() => act(() => api.post(`/service-rules/${r.id}/approve`), t("rule.approvedOk")).then(reload)}>{t("rule.approve")}</button>}
+        {r.status === "draft" && can(...APPROVERS) && <button className="btn2 sm" onClick={() => lk.settings.autoRules ? setConfirming(r) : act(() => api.post(`/service-rules/${r.id}/approve`), t("rule.approvedOk")).then(reload)}>{t("rule.approve")}</button>}
         {r.status === "draft" && <ConfirmButton label={t("rule.delete")} confirm={t("rule.deleteAsk")} onClick={() => act(() => api.del(`/service-rules/${r.id}`), t("rule.deleted")).then(reload)} />}
         {r.status === "approved" && can(...APPROVERS) && <ConfirmButton label={t("rule.stop")} confirm={t("rule.stopAsk")} onClick={() => act(() => api.post(`/service-rules/${r.id}/stop`), t("rule.stoppedOk")).then(reload)} />}
       </span>
@@ -74,7 +76,12 @@ export function RulesPage() {
   ];
   return (
     <Page title={t("rule.title")} actions={<a className="btn2" href="#/lists/services">{t("rule.services")}</a>}>
-      <div className="note">{t(lk.settings.autoRules ? "rule.on" : "rule.off")} <a href="#/settings">{t("nav.settings")}</a></div>
+      <div className="note">{t(lk.settings.autoRules ? "rule.on" : "rule.off")} {can(...APPROVERS) && (lk.settings.autoRules
+        ? <ConfirmButton label={t("rule.switchOff")} confirm={t("rule.switchOffAsk")} onClick={() => act(() => api.post("/service-rules/switch", { on: false }), t("rule.isOff")).then(() => invalidateLookups())} />
+        : <button className="btn2 sm" onClick={() => setConfirming("switch")}>{t("rule.switchOn")}</button>)}</div>
+      {confirming && <Confirmation rule={confirming === "switch" ? null : nameIn(lk.services, confirming.serviceItemId)} close={() => setConfirming(null)}
+        save={(c) => confirming === "switch" ? act(() => api.post("/service-rules/switch", { on: true, ...c }), t("rule.isOn")).then((x) => { if (x) { setConfirming(null); invalidateLookups(); } })
+          : act(() => api.post(`/service-rules/${confirming.id}/approve`, c), t("rule.approvedOk")).then((x) => { if (x) { setConfirming(null); void reload(); } })} />}
       <Tabs value={tab} onChange={(v) => setQuery({ tab: v })} tabs={(["agent", "customer", "amount", "try", "names"] as const).map((k) => [k, t(`rule.tab.${k}`)])} />
       {error && <ErrorBox error={error} />}
       {tab === "try" ? <TryIt lk={lk} /> : tab === "names" ? <Names /> : (
@@ -86,6 +93,22 @@ export function RulesPage() {
         </Card>
       )}
     </Page>
+  );
+}
+
+/** Who confirmed the rules for real use. The app writes it down with the exact list of rules. */
+function Confirmation({ rule, close, save }: { rule: string | null; close: () => void; save: (c: { confirmedBy: string; confirmedOn: string; reference: string }) => void }) {
+  const [v, setV] = useState({ confirmedBy: "", confirmedOn: todayStr(), reference: "" });
+  return (
+    <Card title={rule ? t("rule.confirmOne", { name: rule }) : t("rule.confirmTitle")}>
+      <p className="muted small">{t("rule.confirmHelp")}</p>
+      <form className="form g4" onSubmit={(e) => { e.preventDefault(); save(v); }}>
+        <label>{t("rule.confirmedBy")}<input required minLength={3} maxLength={100} value={v.confirmedBy} onChange={(e) => setV({ ...v, confirmedBy: e.target.value })} /></label>
+        <label>{t("rule.confirmedOn")}<input type="date" required max={todayStr()} value={v.confirmedOn} onChange={(e) => setV({ ...v, confirmedOn: e.target.value })} /></label>
+        <label>{t("rule.reference")}<input required minLength={5} maxLength={200} value={v.reference} onChange={(e) => setV({ ...v, reference: e.target.value })} /></label>
+        <div className="row"><button className="btn">{t(rule ? "rule.approve" : "rule.switchOn")}</button><button type="button" className="btn2" onClick={close}>{t("ui.cancel")}</button></div>
+      </form>
+    </Card>
   );
 }
 

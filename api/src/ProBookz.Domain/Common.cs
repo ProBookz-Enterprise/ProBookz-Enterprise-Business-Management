@@ -18,6 +18,15 @@ public interface ISoftDelete
     DateTimeOffset? DeletedAt { get; set; }
 }
 
+/// <summary>
+/// The version of the row (PostgreSQL xmin, no extra column). Two people who change the same row at the same time: the second one gets
+/// "someone else changed this" instead of overwriting the first (GAP-031).
+/// </summary>
+public interface IVersioned
+{
+    uint RowVersion { get; set; }
+}
+
 /// <summary>A party or list item that is no longer used. It stays in old records and reports, but new work can't choose it (ReferenceGuard).</summary>
 public interface IArchivable
 {

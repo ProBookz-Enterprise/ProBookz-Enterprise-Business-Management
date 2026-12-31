@@ -94,6 +94,16 @@ figures as expected values (e.g. Al Noor 1,992.50; Amer payable 2,200; ADCB Visa
 - **Settings** change only through `SettingsService`: one `SettingsRevision` per change with old and new values, proposer, decider and first day. Planned changes start with the first request of that day.
 - **Openings** change only through `OpeningService`: preview gives a hash, saving needs the same hash, and each saving is one `OpeningBatch` that the database refuses to change or delete.
 
+## Money engine (P03)
+
+- `Ledger.Effect(record)` is the only place that turns an entry into effects; balances, invoices, reports and the finance check use the same functions.
+- `EntryRules` (pure) says which amounts an entry may hold; `EntryGuard` applies it in SaveChanges, `CreditService` checks hold and limit under a lock on the customer.
+- `SaveOnceFilter` keeps key, data and answer in one transaction. A new route group that saves money needs `.SaveOnce()`.
+- Entities with money implement `IVersioned` (PostgreSQL `xmin`); edits may send the version they were based on.
+- `Db.LockBusinessAsync` makes settings, account lists (`LockAccounts` in `MapCrud`) and opening balances wait for each other. Take it before reading. Order of locks: business, then customer, then number series.
+- A settings revision holds from and to of each field. `SettingsService` applies it only while "from" is still the present value.
+- `Record.Approve/Reject/Restore` are the only state changes of an entry, with person and time.
+
 ## API conventions
 
 REST under `/api/v1/{module}`; JSON; JWT access token (15 min) + refresh token (httpOnly cookie);

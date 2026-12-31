@@ -318,7 +318,7 @@ public class AccessTests(AppFixture app)
             ("/records", office), ("/invoices", office), ("/customers", office), ("/agents", office), ("/enquiries", office), ("/packages", all), ("/cash-books", office), ("/cash-books/summary", office),
             ("/payments", office), ("/expenses", office), ("/reports/customers", office), ("/reports/receivables", office), ("/reports/agents", office), ("/reports/staff", office),
             ("/cards", office), ("/loans", office), ("/office-documents", office), ("/rents", office), ("/bills", office), ("/cheques-in", office), ("/cheques-out", office), ("/office/overview", office),
-            ("/adjustments", finance), ("/reconciliations", finance), ("/bank-lines?cashBookId=" + (await owner.Ok("GET", "/cash-books"))[0].GetProperty("id").GetGuid(), finance), ("/referral-groups", finance), ("/reports/profit-loss", finance), ("/reports/commission", finance),
+            ("/adjustments", finance), ("/reconciliations", finance), ("/bank-lines?cashBookId=" + (await owner.Ok("GET", "/cash-books"))[0].GetProperty("id").GetGuid(), finance), ("/referral-groups", finance), ("/reports/profit-loss", finance), ("/reports/finance-check", finance), ("/reports/commission", finance),
             ("/customer-groups", office), ("/representatives", office), ("/services", office), ("/service-rules", finance), ("/service-rules/names", finance), ("/service-rules/resolve?service=x", all), ("/settings/revisions", managers), ("/opening", approvers),
             ("/vat", finance), ("/payroll", finance), ("/team", managers), ("/owners", approvers), ("/reports/partners", approvers), ("/team/audit", approvers), ("/data/export", approvers),
         ];

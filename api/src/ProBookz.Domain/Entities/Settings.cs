@@ -9,7 +9,7 @@ public class TenantSettings
     public int Version { get; set; }
     /// <summary>The one opening date for all opening balances. Set by the opening workbench only.</summary>
     public DateOnly? OpeningDate { get; set; }
-    /// <summary>Commission, agent fee and discount come from the approved service rules. Off until the business decides PB-Q21 and PB-Q22.</summary>
+    /// <summary>The approved service rules set the service charge, discount, commission and agent fee. Only `SettingsService.SwitchRulesAsync` turns this on, with a recorded confirmation (PB-Q21, PB-Q22).</summary>
     public bool AutoRules { get; set; }
 
     public string BusinessName { get; set; } = "My Business Services";

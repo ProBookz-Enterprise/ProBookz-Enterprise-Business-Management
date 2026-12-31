@@ -95,12 +95,24 @@ public static class Db
     public static async Task<TenantSettings> SettingsAsync(this AppDbContext db) =>
         await db.Settings.FirstOrDefaultAsync(s => s.TenantId == db.TenantId) ?? throw new BusinessRuleException("Settings missing for this business.");
 
+    /// <summary>
+    /// One change at a time in this business for settings, account lists and opening balances. Take it inside a transaction and before reading:
+    /// then a card limit, an archive or a new account can't change between the check and the save of an opening balance (GAP-098).
+    /// </summary>
+    public static Task LockBusinessAsync(this AppDbContext db) => db.Database.ExecuteSqlAsync($"SELECT 1 FROM settings WHERE tenant_id = {db.TenantId} FOR UPDATE");
+
     public static async Task<T> GetAsync<T>(this DbSet<T> set, Guid id, string what = "Record") where T : Entity =>
         await set.FirstOrDefaultAsync(x => x.Id == id) ?? throw new BusinessRuleException($"{what} not found.");
 
     public static void Require(bool ok, string message)
     {
         if (!ok) throw new BusinessRuleException(message);
+    }
+
+    /// <summary>The page was opened with an older version of this row, so the person decided on figures that are gone (GAP-031). Old callers send no version.</summary>
+    public static void Expect(IVersioned row, uint? version)
+    {
+        if (version is { } v && v != row.RowVersion) throw new DbUpdateConcurrencyException();
     }
 
     public static string NewStatus(TenantSettings s) => s.Approvals ? RecordStatus.Pending : RecordStatus.CfoApproved;

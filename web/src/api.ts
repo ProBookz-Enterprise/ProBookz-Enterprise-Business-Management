@@ -58,10 +58,11 @@ async function refresh(): Promise<boolean> {
   return refreshing;
 }
 
-export async function request<T = unknown>(method: string, path: string, body?: unknown, retry = true): Promise<T> {
+export async function request<T = unknown>(method: string, path: string, body?: unknown, retry = true, key?: string): Promise<T> {
   const startedIn = tenantId;
   const headers: Record<string, string> = {};
   if (accessToken) headers.Authorization = "Bearer " + accessToken;
+  if (key) headers["Idempotency-Key"] = key;
   const isJson = body !== undefined && !(body instanceof Blob) && !(body instanceof FormData) && typeof body !== "string";
   if (isJson) headers["Content-Type"] = "application/json";
   else if (typeof body === "string") headers["Content-Type"] = "application/json";
@@ -72,7 +73,7 @@ export async function request<T = unknown>(method: string, path: string, body?: 
   if (r.status === 401 && retry && !path.startsWith("/auth/login")) {
     if (!(await refresh())) throw new ApiError(t("err.signIn"), 401);
     if (tenantId !== startedIn) throw new ApiError(t("err.business"), 409);
-    return request<T>(method, path, body, false);
+    return request<T>(method, path, body, false, key);
   }
   if (r.status === 204) return undefined as T;
   const type = r.headers.get("content-type") ?? "";
@@ -86,9 +87,29 @@ export async function request<T = unknown>(method: string, path: string, body?: 
   return (type.includes("json") ? r.json() : r.text()) as Promise<T>;
 }
 
+/**
+ * Saves once (the server knows the key): a double click gets the answer of the first click, and the same form sent again after a lost connection
+ * is not saved a second time. After a definite answer the key is forgotten, so saving the same thing again on purpose works.
+ */
+const unanswered = new Map<string, { key: string; at: number; running?: Promise<unknown> }>();
+function post<T>(path: string, body: unknown): Promise<T> {
+  if (path.startsWith("/auth/") || body instanceof Blob || body instanceof FormData || typeof body === "string") return request<T>("POST", path, body);
+  const id = `${tenantId} ${path} ${JSON.stringify(body)}`;
+  let o = unanswered.get(id);
+  if (o?.running) return o.running as Promise<T>;
+  if (!o || Date.now() - o.at > 10 * 60_000) o = { key: Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join(""), at: Date.now() };
+  const mine = o;
+  unanswered.set(id, mine);
+  const running = request<T>("POST", path, body, true, mine.key).then(
+    (r) => { unanswered.delete(id); return r; },
+    (e) => { if (e instanceof ApiError && e.status > 0 && e.status < 500) unanswered.delete(id); else mine.running = undefined; throw e; });
+  mine.running = running;
+  return running;
+}
+
 export const api = {
   get: <T = unknown>(p: string) => request<T>("GET", p),
-  post: <T = unknown>(p: string, b?: unknown) => request<T>("POST", p, b ?? {}),
+  post: <T = unknown>(p: string, b?: unknown) => post<T>(p, b ?? {}),
   put: <T = unknown>(p: string, b: unknown) => request<T>("PUT", p, b),
   del: <T = unknown>(p: string) => request<T>("DELETE", p),
   /** multipart upload — the browser sets the boundary header itself */

@@ -13,7 +13,7 @@ namespace ProBookz.Api.Features;
 /// <summary>One typed or pasted row. Which amounts count depends on the type (see <see cref="OpeningService.Uses"/>).</summary>
 public sealed record OpeningInput(string Type, string? Name, decimal? OwesUs, decimal? WeOwe, decimal? Balance, decimal? Limit, string? Customer = null, string? Phone = null);
 public sealed record OpeningRequest(DateOnly? Date, List<OpeningInput>? Rows, string? Hash = null);
-public sealed record OpeningCorrection(string Type, Guid Id, decimal? OwesUs, decimal? WeOwe, decimal? Balance, string? Reason);
+public sealed record OpeningCorrection(string Type, Guid Id, decimal? OwesUs, decimal? WeOwe, decimal? Balance, string? Reason, OpeningValues? Seen = null);
 public sealed record OpeningDateChange(DateOnly? Date, string? Reason);
 /// <summary>State: new (the account will be added) | set | same (nothing changes) | error</summary>
 public sealed record OpeningPreviewRow(int Row, string Type, string Name, string State, List<string> Problems, OpeningValues Before, OpeningValues After);
@@ -190,7 +190,7 @@ public sealed class OpeningService(AppDbContext db, ITenantContext tenant)
     public async Task<(OpeningBatch Batch, bool Already)> SaveAsync(OpeningRequest q)
     {
         Db.Require(!string.IsNullOrWhiteSpace(q.Hash), "Preview the list first.");
-        await using var tx = await db.Database.BeginTransactionAsync();
+        await using var tx = await db.BeginAsync();
         var s = await LockAsync();
         if (await db.OpeningBatches.AsNoTracking().FirstOrDefaultAsync(b => b.Hash == q.Hash) is { } done) return (done, true);
         var (preview, work) = await WorkOutAsync(q);
@@ -234,11 +234,13 @@ public sealed class OpeningService(AppDbContext db, ITenantContext tenant)
     {
         var reason = Reason(c.Reason);
         Db.Require(Uses.TryGetValue(c.Type ?? "", out var uses) && uses != "" && Plan(c.Type!), "Unknown account type.");
-        await using var tx = await db.Database.BeginTransactionAsync();
+        await using var tx = await db.BeginAsync();
         var s = await LockAsync();
         var acc = (await AccountsAsync()).FirstOrDefault(a => a.Type == c.Type && a.Entity.Id == c.Id) ?? throw new BusinessRuleException("Account not found.");
         Db.Require(!acc.Special, "A customer's or agent's card has no opening balance.");
         var after = new OpeningValues(uses!.Contains('o') ? c.OwesUs ?? 0 : 0, uses.Contains('w') ? c.WeOwe ?? 0 : 0, uses.Contains('b') ? c.Balance ?? 0 : 0, acc.Values.Limit);
+        // the reason belongs to the amounts on the screen, not to newer ones of another person
+        Db.Require(c.Seen is { } seen && (seen.OwesUs, seen.WeOwe, seen.Balance) == (acc.Values.OwesUs, acc.Values.WeOwe, acc.Values.Balance), "This opening balance was changed after you opened the page. Reload the page and look at it again.");
         decimal[] all = [after.OwesUs, after.WeOwe, after.Balance];
         Db.Require(all.All(v => v == decimal.Round(v, 2) && Math.Abs(v) <= Max), "Use amounts with at most two decimals.");
         Db.Require(after is { OwesUs: >= 0, WeOwe: >= 0 } && (after.Balance >= 0 || c.Type is "cash" or "partner"), "Enter the amount without a minus.");
@@ -254,7 +256,7 @@ public sealed class OpeningService(AppDbContext db, ITenantContext tenant)
     public async Task<OpeningBatch> ChangeDateAsync(OpeningDateChange c)
     {
         var reason = Reason(c.Reason);
-        await using var tx = await db.Database.BeginTransactionAsync();
+        await using var tx = await db.BeginAsync();
         var s = await LockAsync();
         Db.Require(s.OpeningDate != null, "No opening date is saved yet. It is set with the first list.");
         Db.Require(c.Date is { Year: >= 2000 } d && d <= Db.Today(), "Enter a date that is not in the future.");
@@ -297,7 +299,7 @@ public sealed class OpeningService(AppDbContext db, ITenantContext tenant)
 
     private async Task<TenantSettings> LockAsync()
     {
-        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM settings WHERE tenant_id = {db.TenantId} FOR UPDATE");
+        await db.LockBusinessAsync();
         return await db.SettingsAsync();
     }
 }

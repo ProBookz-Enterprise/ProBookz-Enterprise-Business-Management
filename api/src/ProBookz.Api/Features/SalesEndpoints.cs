@@ -11,33 +11,44 @@ namespace ProBookz.Api.Features;
 
 public static class SalesEndpoints
 {
+    /// <summary>The version of the entry that the person saw. Optional.</summary>
+    public sealed record VersionRequest(uint? Version);
     public sealed record InvoicePaymentRequest(decimal Amount, Guid Into, DateOnly? Date, string? Note);
-    public sealed record WorkUpdate(Guid? AgentId, Guid? CashBookId, decimal AgentCommission, decimal AgentFee, string Action, DateOnly? CompletedOn, string? OverrideReason = null);
+    public sealed record WorkUpdate(Guid? AgentId, Guid? CashBookId, decimal AgentCommission, decimal AgentFee, string Action, DateOnly? CompletedOn, string? OverrideReason = null, uint? Version = null);
     public sealed record PeopleInput(Guid? BeneficiaryId, Guid? RepresentativeId);
-    public sealed record RejectRequest(string? Reason);
+    public sealed record RejectRequest(string? Reason, uint? Version = null);
     public sealed record ApproveAllRequest(string Step);
     public sealed record RecordEdit(DateOnly Date, Guid? CustomerId, Guid? StaffId, string Application, string? ApplicationNo, decimal Amount, Guid? CashBookId,
-        Guid? AgentId, decimal CusDiscount, decimal ServiceCharge, decimal VatAmount, decimal AgentCommission, decimal AgentFee, string? OverrideReason = null);
+        Guid? AgentId, decimal CusDiscount, decimal ServiceCharge, decimal VatAmount, decimal AgentCommission, decimal AgentFee, string? OverrideReason = null, uint? Version = null);
 
     /// <summary>The profit is sent only to roles that may open the profit and loss report (GAP-042).</summary>
     public static object Row(Record r, Ledger l, Application.ITenantContext tc) => new
     {
         r.Id, r.Kind, r.TxnNo, r.Date, r.SubmitDate, r.CustomerId, r.StaffId, r.Application, r.ApplicationNo, r.Amount, r.CashBookId, r.AgentId,
-        r.CusDiscount, r.ServiceCharge, r.VatAmount, r.AgentCommission, r.AgentFee, r.Status, r.RejectReason, r.InvoiceId, r.WorkStatus, r.CompletedOn, r.DueDate, r.ExpiryDate, r.ServiceItemId, r.RuleSnapshot, r.BeneficiaryId, r.RepresentativeId,
+        r.CusDiscount, r.ServiceCharge, r.VatAmount, r.AgentCommission, r.AgentFee, r.Status, r.RejectReason, r.InvoiceId, r.WorkStatus, r.CompletedOn, r.DueDate, r.ExpiryDate, r.ServiceItemId, ruleSnapshot = RuleService.SnapshotFor(tc.Role, r.RuleSnapshot), r.BeneficiaryId, r.RepresentativeId,
+        r.ManagerApprovedAt, r.FinalApprovedAt, r.RejectedAt, r.RowVersion,
         custTotal = R2(l.CustTotal(r)), 
         profit = SeesProfit(tc) ? R2(Ledger.Profit(r)) : (decimal?)null, recognizedProfit = SeesProfit(tc) ? R2(Ledger.RecognizedProfit(r)) : (decimal?)null,
         customerCard = l.IsCustCard(r), agentCard = l.IsAgentCard(r),
     };
 
-    /// <summary>An invoice line: the discount belongs to the invoice, so only the agent's side is checked.</summary>
+    /// <summary>The saved entry as the answer to a change. The rule details are only for the finance roles (GAP-097).</summary>
+    private static Record Saved(Record r, Application.ITenantContext tc)
+    {
+        var x = r.Copy();
+        x.RuleSnapshot = RuleService.SnapshotFor(tc.Role, r.RuleSnapshot);
+        return x;
+    }
+
+    /// <summary>An invoice line: the price belongs to the invoice, so only the agent's side is checked.</summary>
     private static async Task ApplyAgentRulesAsync(RuleService rules, Record r, string? reason) =>
-        await rules.ApplyAsync(r, r.Application, (await rules.ResolveAsync(r.Application, r.Amount, r.Date, r.AgentId, r.CustomerId)).Discount ?? 0, reason);
+        await rules.ApplyAsync(r, r.Application, null, (await rules.ResolveAsync(r.Application, r.Amount, r.Date, r.AgentId, r.CustomerId)).Discount ?? 0, reason);
 
     private static bool SeesProfit(Application.ITenantContext tc) => Roles.Finance.Contains(tc.Role);
 
     public static void MapSalesEndpoints(this RouteGroupBuilder t)
     {
-        var g = t.MapGroup("").RequireModule("sales").RequireRoles(Roles.Office).WithTags("Sales");
+        var g = t.MapGroup("").RequireModule("sales").RequireRoles(Roles.Office).SaveOnce().WithTags("Sales");
 
         // ---------- invoices & quotations ----------
         g.MapGet("/invoices", async (string? kind, string? status, DateOnly? from, DateOnly? to, string? q, LedgerLoader loader) =>
@@ -71,10 +82,13 @@ public static class SalesEndpoints
             var l = await loader.LoadAsync();
             var payments = l.S.Payments.Where(p => p.Allocations.Any(a => a.TargetId == id))
                 .Select(p => new { p.Id, p.No, p.Date, p.Amount, into = l.PartyName(p.ToType, p.ToId), allocated = p.Allocations.Where(a => a.TargetId == id).Sum(a => a.Amount) });
+            var customer = inv.CustomerId is { } c ? l.S.Customers.FirstOrDefault(x => x.Id == c) : null;
             return Results.Ok(new
             {
+                billTo = inv.BillToName != "" ? new { name = inv.BillToName, vatTrn = inv.BillToTrn, address = inv.BillToAddress }
+                    : customer == null ? null : new { name = customer.Name, vatTrn = customer.VatTrn, address = customer.Address },
                 invoice = inv, state = inv.Status == InvoiceStatus.Void ? null : l.InvoiceState(inv),
-                customer = inv.CustomerId is { } c ? l.S.Customers.FirstOrDefault(x => x.Id == c) : null,
+                customer,
                 records = l.InvoiceRecords(id).Select(r => Row(r, l, tc)), payments,
                 settings = await SettingsService.ForDocumentAsync(db, l.S.Settings, inv.SettingsVersion),
             });
@@ -86,21 +100,24 @@ public static class SalesEndpoints
         g.MapPost("/invoices/{id:guid}/void", async (Guid id, InvoiceService svc) => { await svc.VoidAsync(id); return Results.NoContent(); })
             .RequireRoles(Roles.Managers);
 
-        g.MapPost("/invoices/{id:guid}/payments", async (Guid id, InvoicePaymentRequest r, AppDbContext db, MoneyService money, LedgerLoader loader) =>
+        g.MapPost("/invoices/{id:guid}/payments", async (Guid id, InvoicePaymentRequest r, AppDbContext db, MoneyService money, LedgerLoader loader, InvoiceService svc) =>
         {
+            await using var tx = await db.BeginAsync();
+            await svc.LockAsync(id); // two payments at the same moment: the second one sees the first
             var inv = await db.Invoices.GetAsync(id, "Invoice");
             Db.Require(inv.Kind == InvoiceKind.Invoice && inv.Status != InvoiceStatus.Void && inv.CustomerId != null, "Payments can only be taken on open invoices.");
             var st = (await loader.LoadAsync()).InvoiceState(inv)!;
             var pay = await money.AddPaymentAsync(new PaymentInput(PartyType.Customer, inv.CustomerId!.Value, PartyType.CashBook, r.Into, r.Amount, r.Date ?? Db.Today(),
                 string.IsNullOrWhiteSpace(r.Note) ? "Payment for " + inv.No : r.Note, [new AllocationInput(inv.Id, Math.Min(R2(r.Amount), Math.Max(0, st.Outstanding)))]));
             await db.SaveChangesAsync();
+            await tx.CommitAsync();
             return Results.Ok(pay);
         }).RequireRoles(Roles.Office);
 
         // ---------- daily work ----------
         // PRO logins only get the work items; entries and the data pool are for the office (GAP-022, provisional until PB-Q17 and PB-Q46 are answered)
-        var w = t.MapGroup("").RequireModule("daily").WithTags("Daily work");
-        var d = t.MapGroup("").RequireModule("daily").RequireRoles(Roles.Office).WithTags("Daily work");
+        var w = t.MapGroup("").RequireModule("daily").SaveOnce().WithTags("Daily work");
+        var d = t.MapGroup("").RequireModule("daily").RequireRoles(Roles.Office).SaveOnce().WithTags("Daily work");
         d.MapPost("/quick-entry", async (QuickEntryInput input, InvoiceService svc) => Results.Ok(await svc.QuickEntryAsync(input)));
         d.MapPost("/bulk-entry", async (List<BulkRow> rows, InvoiceService svc) => Results.Ok(new { saved = await svc.BulkAsync(rows) }));
 
@@ -119,20 +136,27 @@ public static class SalesEndpoints
             return Results.Ok(list);
         });
 
-        w.MapPost("/work-items/{id:guid}", async (Guid id, WorkUpdate u, AppDbContext db, RuleService rules, Application.ITenantContext tc) =>
+        w.MapPost("/work-items/{id:guid}", async (Guid id, WorkUpdate u, AppDbContext db, RuleService rules, CreditService credit, Application.ITenantContext tc) =>
         {
+            await using var tx = await db.BeginAsync();
             var r = await db.Records.GetAsync(id, "Work item");
+            Db.Expect(r, u.Version);
             Db.Require(r.InvoiceId != null, "Only invoice lines are work items.");
+            Db.Require(r.Status != RecordStatus.Rejected, "This line was rejected. Restore it before you work on it.");
+            Db.Require(u.CompletedOn == null || u.CompletedOn <= Db.Today(), "The work can't be finished on a day in the future.");
+            var old = r.Copy();
             // finishing or reopening the work stays possible after the approval; the money fields do not
             if (r.AgentId != u.AgentId || r.CashBookId != u.CashBookId || r.AgentCommission != R2(u.AgentCommission) || r.AgentFee != R2(u.AgentFee))
                 Db.RequireMayChange(r, await db.SettingsAsync(), tc);
             var priced = (r.AgentId, r.AgentCommission, r.AgentFee) != (u.AgentId, R2(u.AgentCommission), R2(u.AgentFee));
             r.AgentId = u.AgentId; r.CashBookId = u.CashBookId; r.AgentCommission = R2(u.AgentCommission); r.AgentFee = R2(u.AgentFee);
             if (priced && (await db.SettingsAsync()).AutoRules) await ApplyAgentRulesAsync(rules, r, u.OverrideReason);
-            if (u.Action == "complete") { r.WorkStatus = WorkStatus.Completed; r.CompletedOn = u.CompletedOn ?? Db.Today(); }
+            if (u.Action == "complete") { r.WorkStatus = WorkStatus.Completed; r.CompletedOn = u.CompletedOn ?? r.CompletedOn ?? Db.Today(); }
             if (u.Action == "reopen") { r.WorkStatus = WorkStatus.Pending; r.CompletedOn = null; }
+            await credit.CheckChangeAsync(old, r);
             await db.SaveChangesAsync();
-            return Results.Ok(r);
+            await tx.CommitAsync();
+            return Results.Ok(Saved(r, tc));
         });
 
         // ---------- data pool ----------
@@ -158,12 +182,15 @@ public static class SalesEndpoints
             return Results.File(Encoding.UTF8.GetBytes(sb.ToString()), "text/csv", $"data-pool-{f:yyyy-MM-dd}-to-{tt:yyyy-MM-dd}.csv");
         });
 
-        d.MapPut("/records/{id:guid}", async (Guid id, RecordEdit e, AppDbContext db, RuleService rules, Application.ITenantContext tc) =>
+        d.MapPut("/records/{id:guid}", async (Guid id, RecordEdit e, AppDbContext db, RuleService rules, CreditService credit, Application.ITenantContext tc) =>
         {
+            await using var tx = await db.BeginAsync();
             var r = await db.Records.GetAsync(id);
+            Db.Expect(r, e.Version);
+            var old = r.Copy();
             var settings = await db.SettingsAsync();
             Db.RequireMayChange(r, settings, tc);
-            object Priced() => (r.Date, r.CustomerId, r.AgentId, r.Application, r.Amount, r.AgentCommission, r.AgentFee, r.CusDiscount);
+            object Priced() => (r.Date, r.CustomerId, r.AgentId, r.Application, r.Amount, r.AgentCommission, r.AgentFee, r.CusDiscount, r.ServiceCharge);
             var before = Priced();
             r.StaffId = e.StaffId; r.AgentId = e.AgentId; r.CashBookId = e.CashBookId; r.AgentCommission = R2(e.AgentCommission); r.AgentFee = R2(e.AgentFee);
             if (r.InvoiceId == null)
@@ -174,14 +201,16 @@ public static class SalesEndpoints
             }
             // the rules are asked again only when something they depend on was changed
             if (settings.AutoRules && !Priced().Equals(before))
-                if (r.InvoiceId == null) await rules.ApplyAsync(r, r.Application, r.CusDiscount, e.OverrideReason);
+                if (r.InvoiceId == null) await rules.ApplyAsync(r, r.Application, r.ServiceCharge, r.CusDiscount, e.OverrideReason);
                 else await ApplyAgentRulesAsync(rules, r, e.OverrideReason);
+            await credit.CheckChangeAsync(old, r);
             await db.SaveChangesAsync();
-            return Results.Ok(r);
+            await tx.CommitAsync();
+            return Results.Ok(Saved(r, tc));
         });
 
         // who the work is for; no amounts, so it stays possible after the approval
-        d.MapPut("/records/{id:guid}/people", async (Guid id, PeopleInput p, AppDbContext db) =>
+        d.MapPut("/records/{id:guid}/people", async (Guid id, PeopleInput p, AppDbContext db, Application.ITenantContext tc) =>
         {
             var r = await db.Records.GetAsync(id);
             if (p.BeneficiaryId is { } b && b != r.BeneficiaryId)
@@ -200,7 +229,7 @@ public static class SalesEndpoints
             }
             r.BeneficiaryId = p.BeneficiaryId; r.RepresentativeId = p.RepresentativeId;
             await db.SaveChangesAsync();
-            return Results.Ok(r);
+            return Results.Ok(Saved(r, tc));
         });
 
         d.MapDelete("/records/{id:guid}", async (Guid id, AppDbContext db, Application.ITenantContext tc) =>
@@ -213,43 +242,53 @@ public static class SalesEndpoints
             return Results.NoContent();
         }).RequireRoles(Roles.Managers);
 
-        d.MapPost("/records/{id:guid}/approve", async (Guid id, AppDbContext db, Application.ITenantContext tc) =>
+        d.MapPost("/records/{id:guid}/approve", async (Guid id, VersionRequest? req, AppDbContext db, Application.ITenantContext tc) =>
         {
             var r = await db.Records.GetAsync(id);
+            Db.Expect(r, req?.Version);
             Db.Require(r.Status is RecordStatus.Pending or RecordStatus.ManagerApproved, "Nothing to approve.");
             // the final approval is for the owner/CFO; managers give the first approval
             Db.Require(r.Status == RecordStatus.Pending || tc.Role is Roles.Owner or Roles.Cfo, "Final approval needs the owner or CFO.");
-            r.Status = r.Status == RecordStatus.Pending ? RecordStatus.ManagerApproved : RecordStatus.CfoApproved;
+            r.Approve(tc.UserId, DateTimeOffset.UtcNow);
             await db.SaveChangesAsync();
-            return Results.Ok(r);
+            return Results.Ok(Saved(r, tc));
         }).RequireRoles(Roles.Managers);
 
         d.MapPost("/records/{id:guid}/reject", async (Guid id, RejectRequest req, AppDbContext db, Application.ITenantContext tc) =>
         {
             var r = await db.Records.GetAsync(id);
+            Db.Expect(r, req.Version);
+            Db.Require(r.Status != RecordStatus.Rejected, "This entry is already rejected.");
             Db.RequireMayChange(r, await db.SettingsAsync(), tc);
-            r.Status = RecordStatus.Rejected; r.RejectReason = req.Reason ?? "";
+            r.Reject(tc.UserId, DateTimeOffset.UtcNow, req.Reason ?? "");
             await db.SaveChangesAsync();
-            return Results.Ok(r);
+            return Results.Ok(Saved(r, tc));
         }).RequireRoles(Roles.Managers);
 
-        d.MapPost("/records/{id:guid}/restore", async (Guid id, AppDbContext db, Application.ITenantContext tc) =>
+        d.MapPost("/records/{id:guid}/restore", async (Guid id, VersionRequest? req, AppDbContext db, CreditService credit, Application.ITenantContext tc) =>
         {
+            await using var tx = await db.BeginAsync();
             var r = await db.Records.GetAsync(id);
-            var settings = await db.SettingsAsync();
-            Db.RequireMayChange(r, settings, tc);
-            r.Status = Db.NewStatus(settings); r.RejectReason = "";
+            Db.Expect(r, req?.Version);
+            Db.Require(r.Status == RecordStatus.Rejected, "Only a rejected entry can be restored.");
+            var old = r.Copy();
+            r.Restore(Db.NewStatus(await db.SettingsAsync()));
+            await credit.CheckChangeAsync(old, r);
             await db.SaveChangesAsync();
-            return Results.Ok(r);
+            await tx.CommitAsync();
+            return Results.Ok(Saved(r, tc));
         }).RequireRoles(Roles.Managers);
 
         d.MapPost("/records/approve-all", async (ApproveAllRequest req, AppDbContext db, Application.ITenantContext tc) =>
         {
             var manager = req.Step == "manager";
             Db.Require(manager || tc.Role is Roles.Owner or Roles.Cfo, "Final approval needs the owner or CFO.");
-            var from = manager ? RecordStatus.Pending : RecordStatus.ManagerApproved;
-            var to = manager ? RecordStatus.ManagerApproved : RecordStatus.CfoApproved;
-            var n = await db.Records.Where(r => r.Status == from).ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, to));
+            var (now, user) = (DateTimeOffset.UtcNow, tc.UserId);
+            var n = manager
+                ? await db.Records.Where(r => r.Status == RecordStatus.Pending).ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, RecordStatus.ManagerApproved)
+                    .SetProperty(r => r.ManagerApprovedAt, now).SetProperty(r => r.ManagerApprovedBy, user))
+                : await db.Records.Where(r => r.Status == RecordStatus.ManagerApproved).ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, RecordStatus.CfoApproved)
+                    .SetProperty(r => r.FinalApprovedAt, now).SetProperty(r => r.FinalApprovedBy, user));
             return Results.Ok(new { approved = n });
         }).RequireRoles(Roles.Managers);
     }

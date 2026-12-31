@@ -84,6 +84,12 @@ namespace ProBookz.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("reconciliation_id");
 
+                    b.Property<uint>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasColumnType("text")
@@ -295,6 +301,12 @@ namespace ProBookz.Infrastructure.Migrations
                         .HasColumnType("text")
                         .HasColumnName("match_type");
 
+                    b.Property<uint>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
@@ -369,6 +381,12 @@ namespace ProBookz.Infrastructure.Migrations
                     b.Property<int>("RemindDays")
                         .HasColumnType("integer")
                         .HasColumnName("remind_days");
+
+                    b.Property<uint>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
@@ -572,6 +590,12 @@ namespace ProBookz.Infrastructure.Migrations
                         .HasColumnType("date")
                         .HasColumnName("received_on");
 
+                    b.Property<uint>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasColumnType("text")
@@ -649,6 +673,12 @@ namespace ProBookz.Infrastructure.Migrations
                     b.Property<Guid?>("RentId")
                         .HasColumnType("uuid")
                         .HasColumnName("rent_id");
+
+                    b.Property<uint>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -1160,6 +1190,12 @@ namespace ProBookz.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("payroll_line_id");
 
+                    b.Property<uint>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
                     b.Property<string>("SupplierBillNo")
                         .IsRequired()
                         .HasColumnType("text")
@@ -1412,6 +1448,21 @@ namespace ProBookz.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<string>("BillToAddress")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("bill_to_address");
+
+                    b.Property<string>("BillToName")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("bill_to_name");
+
+                    b.Property<string>("BillToTrn")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("bill_to_trn");
+
                     b.Property<Guid?>("ConvertedToId")
                         .HasColumnType("uuid")
                         .HasColumnName("converted_to_id");
@@ -1468,6 +1519,20 @@ namespace ProBookz.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("note");
+
+                    b.Property<Guid?>("QuoteClaimId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("quote_claim_id");
+
+                    b.Property<int>("Revision")
+                        .HasColumnType("integer")
+                        .HasColumnName("revision");
+
+                    b.Property<uint>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
 
                     b.Property<decimal>("ServiceSubtotal")
                         .HasPrecision(14, 2)
@@ -1532,6 +1597,11 @@ namespace ProBookz.Infrastructure.Migrations
                     b.HasIndex("TenantId", "No")
                         .IsUnique()
                         .HasDatabaseName("ix_invoices_tenant_id_no");
+
+                    b.HasIndex("TenantId", "QuoteClaimId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_invoices_one_per_quotation")
+                        .HasFilter("quote_claim_id IS NOT NULL");
 
                     b.ToTable("invoices", (string)null);
                 });
@@ -2118,6 +2188,12 @@ namespace ProBookz.Infrastructure.Migrations
                         .HasColumnType("text")
                         .HasColumnName("note");
 
+                    b.Property<uint>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
@@ -2503,6 +2579,14 @@ namespace ProBookz.Infrastructure.Migrations
                         .HasColumnType("date")
                         .HasColumnName("expiry_date");
 
+                    b.Property<DateTimeOffset?>("FinalApprovedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("final_approved_at");
+
+                    b.Property<Guid?>("FinalApprovedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("final_approved_by");
+
                     b.Property<Guid?>("InvoiceId")
                         .HasColumnType("uuid")
                         .HasColumnName("invoice_id");
@@ -2516,14 +2600,36 @@ namespace ProBookz.Infrastructure.Migrations
                         .HasColumnType("text")
                         .HasColumnName("kind");
 
+                    b.Property<DateTimeOffset?>("ManagerApprovedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("manager_approved_at");
+
+                    b.Property<Guid?>("ManagerApprovedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("manager_approved_by");
+
                     b.Property<string>("RejectReason")
                         .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("reject_reason");
 
+                    b.Property<DateTimeOffset?>("RejectedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("rejected_at");
+
+                    b.Property<Guid?>("RejectedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("rejected_by");
+
                     b.Property<Guid?>("RepresentativeId")
                         .HasColumnType("uuid")
                         .HasColumnName("representative_id");
+
+                    b.Property<uint>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
 
                     b.Property<string>("RuleSnapshot")
                         .IsRequired()
@@ -2952,6 +3058,60 @@ namespace ProBookz.Infrastructure.Migrations
                         .HasDatabaseName("ix_representatives_tenant_id");
 
                     b.ToTable("representatives", (string)null);
+                });
+
+            modelBuilder.Entity("ProBookz.Domain.Entities.SavedRequest", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Key")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("key");
+
+                    b.Property<string>("Request")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("request");
+
+                    b.Property<string>("Response")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("response");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid?>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_saved_requests");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("ix_saved_requests_tenant_id");
+
+                    b.HasIndex("TenantId", "CreatedAt")
+                        .HasDatabaseName("ix_saved_requests_tenant_id_created_at");
+
+                    b.HasIndex("TenantId", "Key")
+                        .IsUnique()
+                        .HasDatabaseName("ix_saved_requests_tenant_id_key");
+
+                    b.ToTable("saved_requests", (string)null);
                 });
 
             modelBuilder.Entity("ProBookz.Domain.Entities.ServiceItem", b =>

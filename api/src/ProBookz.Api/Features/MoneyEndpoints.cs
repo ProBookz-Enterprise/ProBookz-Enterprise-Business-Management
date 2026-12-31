@@ -24,7 +24,7 @@ public static class MoneyEndpoints
 
     public static void MapMoneyEndpoints(this RouteGroupBuilder t)
     {
-        var g = t.MapGroup("").RequireModule("money").RequireRoles(Roles.Office).WithTags("Money");
+        var g = t.MapGroup("").RequireModule("money").RequireRoles(Roles.Office).SaveOnce().WithTags("Money");
 
         // ---------- payments ----------
         g.MapGet("/payments", async (DateOnly? from, DateOnly? to, string? partyType, Guid? partyId, LedgerLoader loader) =>
@@ -44,7 +44,7 @@ public static class MoneyEndpoints
             var p = l.S.Payments.FirstOrDefault(x => x.Id == id);
             return p == null ? Results.NotFound() : Results.Ok(new
             {
-                p.Id, p.No, p.Date, p.FromType, p.FromId, from = l.PartyName(p.FromType, p.FromId), p.ToType, p.ToId, to = l.PartyName(p.ToType, p.ToId), p.Amount, p.Note, p.Allocations,
+                p.Id, p.No, p.Date, p.FromType, p.FromId, from = l.PartyName(p.FromType, p.FromId), p.ToType, p.ToId, to = l.PartyName(p.ToType, p.ToId), p.Amount, p.Note, p.Allocations, p.RowVersion,
             });
         });
 
@@ -58,6 +58,7 @@ public static class MoneyEndpoints
         g.MapPut("/payments/{id:guid}", async (Guid id, PaymentInput input, AppDbContext db, MoneyService money) =>
         {
             var p = await db.Payments.Include(x => x.Allocations).FirstOrDefaultAsync(x => x.Id == id) ?? throw new BusinessRuleException("Payment not found.");
+            Db.Expect(p, input.Version);
             Db.Require(!await db.ChequesIn.AnyAsync(c => c.PaymentId == id) && !await db.ChequesOut.AnyAsync(c => c.PaymentId == id), "This payment came from a cheque — change the cheque instead.");
             Db.Require(PartyType.All.Contains(input.FromType) && PartyType.All.Contains(input.ToType), "Unknown party type.");
             Db.Require(!(input.FromType == input.ToType && input.FromId == input.ToId), "From and To can't be the same.");
@@ -68,8 +69,10 @@ public static class MoneyEndpoints
             Db.Require(allocs.Sum(a => a.Amount) <= input.Amount + 0.005m, "You applied more than the payment amount.");
             p.Date = input.Date; p.FromType = input.FromType; p.FromId = input.FromId; p.ToType = input.ToType; p.ToId = input.ToId;
             p.Amount = R2(input.Amount); p.Note = input.Note?.Trim() ?? "";
+            db.Entry(p).Property(x => x.Date).IsModified = true; // a new version also when only the applied bills change
             db.PaymentAllocations.RemoveRange(p.Allocations);
             p.Allocations = allocs.Select(a => new PaymentAllocation { PaymentId = p.Id, TargetId = a.TargetId, Amount = R2(a.Amount) }).ToList();
+            db.PaymentAllocations.AddRange(p.Allocations); // their ids are set already, so EF would take them for saved rows
             await db.SaveChangesAsync();
             return Results.Ok(p);
         }).RequireRoles(Roles.Finance);
@@ -108,6 +111,7 @@ public static class MoneyEndpoints
         {
             var e = await db.Expenses.GetAsync(id, "Expense");
             Db.Require(e.PayrollLineId == null, "This is a salary payment — change it from Payroll.");
+            if (body.RowVersion > 0) Db.Expect(e, body.RowVersion);
             Crud.CopyInto(e, body);
             await ValidateExpense(e, money);
             e.Amount = R2(e.Amount); e.VatAmount = R2(e.VatAmount);
@@ -221,7 +225,7 @@ public static class MoneyEndpoints
         }).RequireRoles(Roles.Finance);
 
         // ---------- cards & loans ----------
-        var b = t.MapGroup("").RequireModule("banking").RequireRoles(Roles.Office).WithTags("Banking");
+        var b = t.MapGroup("").RequireModule("banking").RequireRoles(Roles.Office).SaveOnce().WithTags("Banking");
 
         b.MapGet("/cards", async (LedgerLoader loader) =>
         {

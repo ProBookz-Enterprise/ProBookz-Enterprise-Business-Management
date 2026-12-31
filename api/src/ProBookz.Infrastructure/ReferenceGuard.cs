@@ -129,7 +129,7 @@ public static class ReferenceGuard
         Record r => [Customer(r.CustomerId), Worker(r.StaffId), Book(r.CashBookId), Agent(r.AgentId), new(typeof(Invoice), r.InvoiceId, "invoice"),
             new(typeof(ServiceItem), r.ServiceItemId, "service"), new(typeof(CompanyEmployee), r.BeneficiaryId, "employee"), new(typeof(Representative), r.RepresentativeId, "PRO"),
             new(typeof(InvoiceLine), r.InvoiceLineId, "invoice line")],
-        Invoice i => [Customer(i.CustomerId), Worker(i.StaffId), new(typeof(Enquiry), i.EnquiryId, "enquiry"), new(typeof(Invoice), i.FromQuoteId, "quotation"), new(typeof(Invoice), i.ConvertedToId, "invoice")],
+        Invoice i => [Customer(i.CustomerId), Worker(i.StaffId), new(typeof(Enquiry), i.EnquiryId, "enquiry"), new(typeof(Invoice), i.FromQuoteId, "quotation"), new(typeof(Invoice), i.QuoteClaimId, "quotation"), new(typeof(Invoice), i.ConvertedToId, "invoice")],
         InvoiceLine l => [new(typeof(Invoice), l.InvoiceId, "invoice")],
         PaymentAllocation a => [new(typeof(Payment), a.PaymentId, "payment")],
         Payment p => [Settle(p.FromType, p.FromId), Settle(p.ToType, p.ToId)],

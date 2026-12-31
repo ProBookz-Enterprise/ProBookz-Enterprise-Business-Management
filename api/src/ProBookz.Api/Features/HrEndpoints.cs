@@ -110,7 +110,7 @@ public static class HrEndpoints
         }).RequireRoles(Roles.Managers);
 
         // ---------- payroll ----------
-        var p = t.MapGroup("/payroll").RequireModule("payroll").RequireRoles(Roles.Finance).WithTags("Payroll");
+        var p = t.MapGroup("/payroll").RequireModule("payroll").RequireRoles(Roles.Finance).SaveOnce().WithTags("Payroll");
 
         p.MapGet("", async (AppDbContext db) => await db.PayrollRuns.AsNoTracking().OrderByDescending(r => r.Month).ToListAsync());
 

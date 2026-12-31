@@ -4,7 +4,7 @@ import { t } from "../i18n";
 import { FINANCE, MANAGERS, act, fmtDate, go, invalidateLookups, live, lossText, money, nameIn, num, r2, serviceNames, setQuery, todayStr, toastErr, toastOk, useApi, useAuth, useLookups, useRoute, waLink, type Lookups, type Settings } from "../lib";
 import { Badge, Card, ConfirmButton, D, ErrorBox, Loading, Money, Page, RangeFilter, Table, Tabs, sum, useRange } from "../ui";
 import { OFFICE } from "../nav";
-import { RuleNote, useRuleAnswer, type RuleAnswer } from "./Rules";
+import { RuleNote, askRules, useRuleAnswer, type RuleAnswer } from "./Rules";
 
 // ---------------- types ----------------
 export interface RecordRow {
@@ -12,17 +12,19 @@ export interface RecordRow {
   amount: number; cashBookId: string | null; agentId: string | null; cusDiscount: number; serviceCharge: number; vatAmount: number;
   agentCommission: number; agentFee: number; status: string; rejectReason: string; invoiceId: string | null; workStatus: string | null;
   completedOn: string | null; dueDate: string | null; expiryDate: string | null; custTotal: number; profit: number | null; recognizedProfit: number | null;
-  customerCard: boolean; agentCard: boolean; ruleSnapshot: string | null; beneficiaryId: string | null; representativeId: string | null;
+  customerCard: boolean; agentCard: boolean; ruleSnapshot: string | null; beneficiaryId: string | null; representativeId: string | null; rowVersion: number;
 }
 interface Line { id?: string; description: string; applicationNo: string; qty: number; govFee: number; serviceFee: number; discount: number; vat?: number; expiryDate: string | null; dueDate: string | null }
 interface Invoice {
   id: string; kind: string; no: string; status: string; date: string; customerId: string | null; walkIn: string; staffId: string | null; vatApplicable: boolean;
   vatInclusive: boolean; vatRate: number; note: string; dueDate: string | null; serviceSubtotal: number; govSubtotal: number; discountTotal: number; vat: number;
-  total: number; lines: Line[]; fromQuoteId: string | null; convertedToId: string | null; enquiryId: string | null;
+  total: number; lines: Line[]; fromQuoteId: string | null; convertedToId: string | null; enquiryId: string | null; rowVersion: number;
 }
 interface InvoiceDetail {
   invoice: Invoice; state: { total: number; paid: number; outstanding: number } | null;
   customer: { id: string; name: string; phone: string; address: string; vatTrn: string; email: string } | null;
+  /** as they were when the document was made */
+  billTo: { name: string; vatTrn: string; address: string } | null;
   records: RecordRow[]; payments: { id: string; no: string; date: string; amount: number; into: string; allocated: number }[]; settings: Settings;
 }
 const statusTone = (s: string) => (s === "Paid" || s === "Converted" ? "green" : s === "Cancelled" ? "grey" : s === "Part paid" ? "blue" : "amber") as "green";
@@ -77,6 +79,8 @@ export function InvoiceForm({ id, kind: kindProp }: { id?: string; kind: string 
   const [paid, setPaid] = useState(0);
   const [paidInto, setPaidInto] = useState("");
   const [busy, setBusy] = useState(false);
+  const [overrideReason, setReason] = useState("");
+  const { can } = useAuth();
 
   useEffect(() => {
     const inv = existing.data?.invoice;
@@ -87,9 +91,11 @@ export function InvoiceForm({ id, kind: kindProp }: { id?: string; kind: string 
   }, [existing.data]);
   useEffect(() => { if (lk && !id) setHead((h) => ({ ...h, vatInclusive: lk.settings.vatInclusive })); }, [lk, id]);
 
-  const rate = lk?.settings.vatRate ?? 5;
+  // an issued invoice keeps its own VAT rate and choice, also when the settings or the customer change later
+  const issued = existing.data?.invoice.kind === "invoice" ? existing.data.invoice : null;
+  const rate = issued?.vatRate ?? lk?.settings.vatRate ?? 5;
   const customer = lk?.customers.find((c) => c.id === head.customerId);
-  const vatOn = head.vatApplicable && (customer ? customer.vatApplicable : true);
+  const vatOn = head.vatApplicable && (customer && customer.id !== issued?.customerId ? customer.vatApplicable : true);
   const totals = useMemo(() => {
     let service = 0, gov = 0, disc = 0, vat = 0;
     for (const l of lines) {
@@ -103,6 +109,13 @@ export function InvoiceForm({ id, kind: kindProp }: { id?: string; kind: string 
   }, [lines, head.vatInclusive, vatOn, rate]);
 
   const setLine = (i: number, patch: Partial<Line>) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
+  // the price of the rules is filled in when a service was typed; other values need a manager and a reason
+  const byRule = async (i: number) => {
+    const l = lines[i];
+    if (!lk?.settings.autoRules || !l.description.trim()) return;
+    const a = await askRules({ service: l.description, amount: r2(l.qty * l.govFee), date: head.date, customerId: head.customerId || null }).catch(() => null);
+    if (a && !a.problem && a.serviceId) setLine(i, { serviceFee: a.serviceCharge ?? l.serviceFee, discount: a.discount ?? 0 });
+  };
   const addPackage = (pid: string) => {
     const p = lk?.packages.find((x) => x.id === pid);
     if (!p) return;
@@ -115,7 +128,7 @@ export function InvoiceForm({ id, kind: kindProp }: { id?: string; kind: string 
     const body = {
       kind, date: head.date, customerId: head.customerId || null, walkIn: head.walkIn, staffId: head.staffId || null,
       vatApplicable: vatOn, vatInclusive: head.vatInclusive, note: head.note, dueDate: head.dueDate || null, enquiryId: query.get("enquiry"),
-      lines: lines.map((l) => ({ ...l, qty: Number(l.qty) || 1, expiryDate: l.expiryDate || null, dueDate: l.dueDate || null })), paid, paidInto: paidInto || null,
+      lines: lines.map((l) => ({ ...l, qty: Number(l.qty) || 1, expiryDate: l.expiryDate || null, dueDate: l.dueDate || null })), paid, paidInto: paidInto || null, version: existing.data?.invoice.rowVersion, overrideReason: overrideReason || null,
     };
     try {
       const inv = id ? await api.put<Invoice>(`/invoices/${id}`, body) : await api.post<Invoice>("/invoices", body);
@@ -159,7 +172,7 @@ export function InvoiceForm({ id, kind: kindProp }: { id?: string; kind: string 
               <tbody>
                 {lines.map((l, i) => (
                   <tr key={i}>
-                    <td className="w-desc"><input list="services" value={l.description} onChange={(e) => setLine(i, { description: e.target.value })} placeholder="e.g. Visa renewal" /></td>
+                    <td className="w-desc"><input list="services" value={l.description} onChange={(e) => setLine(i, { description: e.target.value })} onBlur={() => { if (l.description !== existing.data?.invoice.lines.find((x) => x.id === l.id)?.description) void byRule(i); }} placeholder="e.g. Visa renewal" /></td>
                     <td><input value={l.applicationNo} onChange={(e) => setLine(i, { applicationNo: e.target.value })} /></td>
                     <td style={{ width: 70 }}><input type="number" min="1" step="1" value={l.qty} onChange={(e) => setLine(i, { qty: num(e.target.value) })} /></td>
                     <td className="w-num"><input type="number" step="0.01" value={l.govFee} onChange={(e) => setLine(i, { govFee: num(e.target.value) })} /></td>
@@ -191,6 +204,7 @@ export function InvoiceForm({ id, kind: kindProp }: { id?: string; kind: string 
               <label>Paid now<input type="number" step="0.01" min="0" value={paid} onChange={(e) => setPaid(num(e.target.value))} /></label>
               {paid > 0 && <label>Paid into<select required value={paidInto} onChange={(e) => setPaidInto(e.target.value)}><option value="">Choose…</option>{debitBooks.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>}
             </>}
+            {lk.settings.autoRules && can(...MANAGERS) && <label className="wide">{t("rule.invoiceReason")}<input maxLength={300} value={overrideReason} onChange={(e) => setReason(e.target.value)} /></label>}
             <div className="wide row">
               <button className="btn" disabled={busy}>{busy ? "Saving…" : id ? "Save changes" : kind === "quotation" ? "Save quotation" : "Save invoice"}</button>
               <button type="button" className="btn2" onClick={() => history.back()}>Cancel</button>
@@ -211,7 +225,7 @@ export function InvoiceView({ id }: { id: string }) {
   const [payInto, setPayInto] = useState("");
   if (error) return <Page title="Invoice"><ErrorBox error={error} /></Page>;
   if (!data || !lk) return <Page title="Invoice"><Loading /></Page>;
-  const { invoice: inv, state, customer, settings: s } = data;
+  const { invoice: inv, state, customer, billTo, settings: s } = data;
   const quote = inv.kind === "quotation";
   const voided = inv.status === "void";
   const custCardGov = data.records.filter((r) => r.customerCard).reduce((a, r) => a + r.amount, 0);
@@ -247,8 +261,8 @@ export function InvoiceView({ id }: { id: string }) {
           </div>
         </div>
         {s.invoiceHeader && <p style={{ whiteSpace: "pre-line" }}>{s.invoiceHeader}</p>}
-        <p><span className="muted">Bill to</span><br /><b>{customer?.name ?? (inv.walkIn || "Walk-in customer")}</b>
-          {customer?.phone && <><br />{customer.phone}</>}{customer?.vatTrn && <><br />TRN {customer.vatTrn}</>}</p>
+        <p><span className="muted">Bill to</span><br /><b>{billTo?.name ?? (inv.walkIn || "Walk-in customer")}</b>
+          {customer?.phone && <><br />{customer.phone}</>}{billTo?.vatTrn && <><br />TRN {billTo.vatTrn}</>}</p>
         <table>
           <thead><tr><th>#</th><th>Service</th><th className="r">Qty</th><th className="r">Govt fee</th><th className="r">Service charge</th><th className="r">Discount</th>{inv.vat > 0 && <th className="r">VAT</th>}<th className="r">Amount</th></tr></thead>
           <tbody>
@@ -318,10 +332,11 @@ export function InvoiceView({ id }: { id: string }) {
 
 // ---------------- automatic rules in the entry forms ----------------
 const ruled = (a: RuleAnswer) => ({ agentCommission: a.commission ?? 0, agentFee: a.agentFee ?? 0, cusDiscount: a.discount ?? 0 });
-/** An invoice line keeps the discount of its invoice, so only the agent's side counts there. */
-const differs = (a: RuleAnswer, v: { agentCommission: number; agentFee: number; cusDiscount?: number }) => {
+/** An invoice line keeps the price of its invoice, so only the agent's side counts there. */
+const differs = (a: RuleAnswer, v: { agentCommission: number; agentFee: number; cusDiscount?: number; serviceCharge?: number }) => {
   const x = ruled(a);
-  return r2(v.agentCommission) !== x.agentCommission || r2(v.agentFee) !== x.agentFee || (v.cusDiscount !== undefined && r2(v.cusDiscount) !== x.cusDiscount);
+  return r2(v.agentCommission) !== x.agentCommission || r2(v.agentFee) !== x.agentFee || (v.cusDiscount !== undefined && r2(v.cusDiscount) !== x.cusDiscount)
+    || (v.serviceCharge !== undefined && a.serviceCharge !== null && r2(v.serviceCharge) !== a.serviceCharge);
 };
 
 // ---------------- quick entry ----------------
@@ -387,7 +402,7 @@ export function QuickEntry() {
             <label>Application no<input value={v.applicationNo} onChange={(e) => set({ applicationNo: e.target.value })} /></label>
             {!pkg && <>
               <label>Govt fee<input type="number" step="0.01" value={v.amount} onChange={(e) => set({ amount: num(e.target.value) })} /></label>
-              <label>Service charge<input type="number" step="0.01" value={v.serviceCharge} onChange={(e) => set({ serviceCharge: num(e.target.value) })} /></label>
+              <label>Service charge<input type="number" step="0.01" disabled={locked && !!answer && answer.serviceCharge !== null} value={v.serviceCharge} onChange={(e) => set({ serviceCharge: num(e.target.value) })} /></label>
               <label>Discount<input type="number" step="0.01" disabled={locked} value={v.cusDiscount} onChange={(e) => set({ cusDiscount: num(e.target.value) })} /></label>
             </>}
             {pkg && <div className="wide note">Package <b>{pkg.name}</b>: {pkg.steps.length} lines will be added ({pkg.steps.map((s) => s.description).join(", ")}).</div>}
@@ -527,7 +542,7 @@ function WorkRow({ r, onSaved }: { r: RecordRow; onSaved: () => void }) {
   useEffect(() => { if (answer && !answer.problem && other) setV((o) => ({ ...o, agentCommission: answer.commission ?? 0, agentFee: answer.agentFee ?? 0 })); }, [answer]);
   const pick = (agentId: string) => setV(agentId === (r.agentId ?? "") ? { ...v, agentId, agentCommission: r.agentCommission, agentFee: r.agentFee } : { ...v, agentId });
   const locked = auto && !can(...MANAGERS);
-  const save = (action: string) => act(() => api.post(`/work-items/${r.id}`, { ...v, agentId: v.agentId || null, cashBookId: v.cashBookId || null, overrideReason, action }),
+  const save = (action: string) => act(() => api.post(`/work-items/${r.id}`, { ...v, agentId: v.agentId || null, cashBookId: v.cashBookId || null, overrideReason, action, version: r.rowVersion }),
     action === "complete" ? "Marked as done." : action === "reopen" ? "Reopened." : "Saved.").then(onSaved);
   return (
     <div className="row">
@@ -593,9 +608,9 @@ export function DataPool() {
           { h: "", c: (r) => (
             <span className="row">
               {mayChange(r) && <button className="lnk" onClick={() => setEdit(r)}>Edit</button>}
-              {mgr && (r.status === "pending" || r.status === "manager_approved") && <button className="lnk" onClick={() => act(() => api.post(`/records/${r.id}/approve`), "Approved.").then(reload)}>Approve</button>}
-              {mgr && mayChange(r) && r.status !== "rejected" && <button className="lnk red" onClick={() => { const reason = prompt("Reason for rejecting?") ?? ""; act(() => api.post(`/records/${r.id}/reject`, { reason }), "Rejected.").then(reload); }}>Reject</button>}
-              {mgr && r.status === "rejected" && <button className="lnk" onClick={() => act(() => api.post(`/records/${r.id}/restore`), "Restored.").then(reload)}>Restore</button>}
+              {mgr && (r.status === "pending" || r.status === "manager_approved") && <button className="lnk" onClick={() => act(() => api.post(`/records/${r.id}/approve`, { version: r.rowVersion }), "Approved.").then(reload)}>Approve</button>}
+              {mgr && mayChange(r) && r.status !== "rejected" && <button className="lnk red" onClick={() => { const reason = prompt("Reason for rejecting?") ?? ""; act(() => api.post(`/records/${r.id}/reject`, { reason, version: r.rowVersion }), "Rejected.").then(reload); }}>Reject</button>}
+              {mgr && r.status === "rejected" && <button className="lnk" onClick={() => act(() => api.post(`/records/${r.id}/restore`, { version: r.rowVersion }), "Restored.").then(reload)}>Restore</button>}
               {mgr && mayChange(r) && !r.invoiceId && <ConfirmButton label="Delete" confirm="Delete this entry?" onClick={() => act(() => api.del(`/records/${r.id}`), "Deleted.").then(reload)} />}
             </span>
           ) },
@@ -613,17 +628,17 @@ function RecordEditor({ r, onDone }: { r: RecordRow; onDone: () => void }) {
   const [overrideReason, setReason] = useState("");
   const auto = lk.settings.autoRules, locked = auto && !can(...MANAGERS);
   const moved = (["date", "customerId", "agentId", "application", "amount"] as const).some((k) => (v[k] || null) !== (r[k] || null));
-  const typed = v.agentCommission !== r.agentCommission || v.agentFee !== r.agentFee || (!inv && v.cusDiscount !== r.cusDiscount);
+  const typed = v.agentCommission !== r.agentCommission || v.agentFee !== r.agentFee || (!inv && (v.cusDiscount !== r.cusDiscount || v.serviceCharge !== r.serviceCharge));
   const answer = useRuleAnswer(auto && (moved || typed), { service: v.application, amount: v.amount, date: v.date, agentId: v.agentId || null, customerId: v.customerId || null });
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { if (answer && !answer.problem && moved) setV((o) => ({ ...o, ...ruled(answer), cusDiscount: inv ? o.cusDiscount : answer.discount ?? 0 })); }, [answer]);
+  useEffect(() => { if (answer && !answer.problem && moved) setV((o) => ({ ...o, ...ruled(answer), cusDiscount: inv ? o.cusDiscount : answer.discount ?? 0, serviceCharge: inv ? o.serviceCharge : answer.serviceCharge ?? o.serviceCharge })); }, [answer]);
   const used = r.ruleSnapshot ? JSON.parse(r.ruleSnapshot) as { service: string; notes: string[]; changed: { reason: string } | null } : null;
   const set = (p: Partial<RecordRow>) => setV({ ...v, ...p });
   const n = (k: keyof RecordRow, l: string, locked = false) => <label>{l}<input type="number" step="0.01" disabled={locked} value={v[k] as number} onChange={(e) => set({ [k]: num(e.target.value) } as Partial<RecordRow>)} /></label>;
   return (
     <Card title={`Edit ${r.txnNo} — ${r.application}`}>
       {inv && <p className="note">This row is an invoice line: change the service, amounts or customer on the invoice. Here you can set the agent, cash book, commission and staff.</p>}
-      <form className="form g4" onSubmit={async (e) => { e.preventDefault(); if (await act(() => api.put(`/records/${r.id}`, { ...v, customerId: v.customerId || null, staffId: v.staffId || null, agentId: v.agentId || null, cashBookId: v.cashBookId || null, overrideReason }), "Saved.")) onDone(); }}>
+      <form className="form g4" onSubmit={async (e) => { e.preventDefault(); if (await act(() => api.put(`/records/${r.id}`, { ...v, customerId: v.customerId || null, staffId: v.staffId || null, agentId: v.agentId || null, cashBookId: v.cashBookId || null, overrideReason, version: r.rowVersion }), "Saved.")) onDone(); }}>
         <label>Date<input type="date" disabled={inv} value={v.date} onChange={(e) => set({ date: e.target.value })} /></label>
         <label>Customer<select disabled={inv} value={v.customerId ?? ""} onChange={(e) => set({ customerId: e.target.value })}><option value="">—</option>{live(lk.customers, v.customerId ?? "").map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
         <label>Service<input disabled={inv} value={v.application} onChange={(e) => set({ application: e.target.value })} /></label>
@@ -633,7 +648,7 @@ function RecordEditor({ r, onDone }: { r: RecordRow; onDone: () => void }) {
         <label>Agent<select value={v.agentId ?? ""} onChange={(e) => set({ agentId: e.target.value })}><option value="">—</option>{live(lk.agents, v.agentId ?? "").map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
         {n("agentCommission", "Agent commission", locked)}{n("agentFee", "Agent fee", locked)}
         <label>Staff<select value={v.staffId ?? ""} onChange={(e) => set({ staffId: e.target.value })}><option value="">—</option>{live(lk.staff, v.staffId ?? "").map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
-        <RuleNote answer={answer} differs={!!answer && differs(answer, { agentCommission: v.agentCommission, agentFee: v.agentFee, cusDiscount: inv ? undefined : v.cusDiscount })} reason={overrideReason} setReason={setReason} />
+        <RuleNote answer={answer} differs={!!answer && differs(answer, { agentCommission: v.agentCommission, agentFee: v.agentFee, cusDiscount: inv ? undefined : v.cusDiscount, serviceCharge: inv ? undefined : v.serviceCharge })} reason={overrideReason} setReason={setReason} />
         {used && !answer && <p className="wide small muted">{t("rule.savedWith", { service: used.service })} {used.notes?.join(" ")} {used.changed && t("rule.savedOther", { reason: used.changed.reason })}</p>}
         <div className="wide row"><button className="btn">Save</button><button type="button" className="btn2" onClick={onDone}>Cancel</button></div>
       </form>

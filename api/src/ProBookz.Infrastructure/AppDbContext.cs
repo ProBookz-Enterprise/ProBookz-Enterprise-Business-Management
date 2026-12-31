@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using ProBookz.Application;
 using ProBookz.Domain;
@@ -101,6 +102,16 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
     public DbSet<PayrollRun> PayrollRuns => Set<PayrollRun>();
     public DbSet<PayrollLine> PayrollLines => Set<PayrollLine>();
     public DbSet<StoredFile> Files => Set<StoredFile>();
+    public DbSet<SavedRequest> SavedRequests => Set<SavedRequest>();
+
+    /// <summary>Starts a transaction, or joins the one that is already open (SaveOnceFilter wraps the whole request in one).</summary>
+    public async Task<Unit> BeginAsync() => new(Database.CurrentTransaction == null ? await Database.BeginTransactionAsync() : null);
+
+    public sealed class Unit(IDbContextTransaction? own) : IAsyncDisposable
+    {
+        public Task CommitAsync() => own?.CommitAsync() ?? Task.CompletedTask;
+        public ValueTask DisposeAsync() => own?.DisposeAsync() ?? ValueTask.CompletedTask;
+    }
 
     protected override void ConfigureConventions(ModelConfigurationBuilder b)
     {
@@ -145,6 +156,12 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
 
         b.Entity<Invoice>().HasMany(i => i.Lines).WithOne().HasForeignKey(l => l.InvoiceId).OnDelete(DeleteBehavior.Cascade);
         b.Entity<Payment>().HasMany(p => p.Allocations).WithOne().HasForeignKey(a => a.PaymentId).OnDelete(DeleteBehavior.Cascade);
+
+        b.Entity<Invoice>().HasIndex(i => new { i.TenantId, i.QuoteClaimId }).IsUnique().HasFilter("quote_claim_id IS NOT NULL").HasDatabaseName("ix_invoices_one_per_quotation");
+        b.Entity<SavedRequest>().HasIndex(x => new { x.TenantId, x.Key }).IsUnique();
+        b.Entity<SavedRequest>().HasIndex(x => new { x.TenantId, x.CreatedAt });
+        foreach (var et in b.Model.GetEntityTypes().Where(t => typeof(IVersioned).IsAssignableFrom(t.ClrType)).ToList())
+            b.Entity(et.ClrType).Property(nameof(IVersioned.RowVersion)).IsRowVersion();
 
         // useful indexes for the busy tables
         b.Entity<Record>().HasIndex(r => new { r.TenantId, r.Date });
@@ -193,7 +210,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
         TenantId = TenantId, UserId = userId ?? tenant.UserId, Action = action, EntityType = entityType, EntityId = entityId, Changes = JsonSerializer.Serialize(changes),
     });
 
-    /// <summary>Only the backup import turns this off: it gives every id a new value, so no id can point to another business.</summary>
+    /// <summary>Only the backup import turns this off: it gives every id a new value, so no id can point to another business; old amounts are taken over as they are.</summary>
     public bool CheckReferences { get; set; } = true;
 
     public override async Task<int> SaveChangesAsync(CancellationToken ct = default)
@@ -209,7 +226,11 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
         }
         // another agent means that agent's present settlement, not the one kept for the old agent
         foreach (var r in ChangeTracker.Entries<Record>().Where(e => e.State == EntityState.Modified && e.Property(x => x.AgentId).IsModified)) r.Property(x => x.AgentSettlement).CurrentValue = null;
-        if (CheckReferences) await ReferenceGuard.CheckAsync(this, entries, ct);
+        if (CheckReferences)
+        {
+            await ReferenceGuard.CheckAsync(this, entries, ct);
+            await EntryGuard.CheckAsync(this, ct);
+        }
         foreach (var entry in entries)
         {
             if (!Audited.Contains(entry.Entity.GetType()) || entry.State is EntityState.Unchanged or EntityState.Detached) continue;
@@ -217,7 +238,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
             var changes = new Dictionary<string, object?>();
             foreach (var p in entry.Properties)
             {
-                if (entry.State == EntityState.Modified && !p.IsModified) continue;
+                if (entry.State == EntityState.Modified && !p.IsModified || p.Metadata.Name == nameof(IVersioned.RowVersion)) continue;
                 changes[p.Metadata.Name] = entry.State switch
                 {
                     EntityState.Added => p.CurrentValue,

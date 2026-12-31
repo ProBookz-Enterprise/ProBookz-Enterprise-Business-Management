@@ -62,6 +62,7 @@ public static class DataEndpoints
                 var arr = JsonSerializer.SerializeToNode(list, list.GetType(), Json)!.AsArray();
                 foreach (var item in arr.OfType<JsonObject>())
                 {
+                    item.Remove("rowVersion"); // belongs to this database only
                     var id = Guid.Parse(item["id"]!.GetValue<string>());
                     if (key == "invoices") item["lines"] = JsonSerializer.SerializeToNode(lines.Where(l => l.InvoiceId == id).OrderBy(l => l.Position).ToList(), Json);
                     if (key is "companies" or "cemployees")
@@ -88,7 +89,7 @@ public static class DataEndpoints
 
             db.CheckReferences = false; // every id was just replaced by a new one, so none can belong to another business
             var counts = new Dictionary<string, int>();
-            await using var tx = await db.Database.BeginTransactionAsync();
+            await using var tx = await db.BeginAsync();
 
             // the default "Cash" book made at sign-up would duplicate the backup's own cash books
             if (root["cashBooks"] is JsonArray { Count: > 0 })
@@ -96,6 +97,8 @@ public static class DataEndpoints
 
             var settingsBefore = SettingsService.Node(await db.SettingsAsync());
             if (root["settings"] is JsonObject so) ImportSettings(await db.SettingsAsync(), so);
+            // the confirmation of the rules belongs to the other business; here somebody has to confirm them again (GAP-094)
+            (await db.SettingsAsync()).AutoRules = false;
             await SettingsService.RecordImportAsync(db, await db.SettingsAsync(), settingsBefore);
             var version = (await db.SettingsAsync()).Version;
 
@@ -122,6 +125,7 @@ public static class DataEndpoints
                             break;
                         case Record r:
                             if (r.InvoiceId != null) r.Kind = RecordKind.InvoiceLine;
+                            r.ManagerApprovedBy = r.FinalApprovedBy = r.RejectedBy = null;
                             break;
                         // people of the old business are not people of this one
                         case OpeningBatch ob: ob.SavedBy = null; break;

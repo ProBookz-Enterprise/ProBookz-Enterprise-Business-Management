@@ -101,7 +101,7 @@ export const en = {
   "open.log": "Log", "open.noLog": "Nothing was saved yet.", "open.when": "When", "open.who": "Who", "open.what": "What", "open.cash": "Cash & bank", "open.capital": "Capital", "open.show": "Rows", "open.hide": "Hide", "open.before": "Before", "open.after": "After",
   "open.kind.batch": "Saved", "open.kind.correction": "Correction", "open.kind.date": "Date changed",
 
-  "rule.title": "Service rules", "rule.services": "Service list", "rule.on": "Automatic rules are ON: new entries use the approved rules below.", "rule.off": "Automatic rules are OFF: commission, fee and discount are typed by hand. The rules below are only used in “Try it”.",
+  "rule.title": "Service rules", "rule.services": "Service list", "rule.on": "Automatic rules are ON: new entries use the approved rules below. Other values need a manager and a reason.", "rule.off": "Automatic rules are OFF: prices, commission and fee are typed by hand. The rules below are only used in “Try it”.",
   "rule.tab.agent": "Agent commission", "rule.tab.customer": "Customer prices", "rule.tab.amount": "Amount steps", "rule.tab.try": "Try it", "rule.tab.names": "Names to check",
   "rule.help.agent": "What we get from the agent and what we pay the agent. A rule for one agent goes before a rule for every agent. An empty amount means “not set”; 0 means zero.",
   "rule.help.customer": "Service charge and discount. A rule for one customer goes before one for a group, and that one before one for every customer.",
@@ -115,6 +115,9 @@ export const en = {
   "rule.namesHelp": "Service names typed in entries that are not in the service list, with other ways they were written. Adding a name changes no saved entry.", "rule.namesNone": "All names are in the list.", "rule.name": "Name", "rule.alsoWritten": "Also written as", "rule.entries": "Entries", "rule.addToList": "Add to the list", "rule.nameAdded": "Added to the service list.",
   "rule.used": "By rule: {service}.", "rule.overrideReason": "Reason for other values (at least 10 letters)", "rule.askManager": "These values differ from the rules. Ask the owner, a manager or the CFO to save this job.",
   "rule.package": "Each step of the package takes its commission and fee from the rules.", "rule.packageReason": "To type them yourself, enter a reason (at least 10 letters)", "rule.bulkReason": "Reason for rows with other values than the rules (at least 10 letters)", "rule.changed": "Differs", "rule.byRule": "By rule",
+  "rule.switchOn": "Switch on", "rule.switchOff": "Switch off", "rule.switchOffAsk": "Switch the automatic rules off? Amounts are then typed by hand.", "rule.isOn": "Automatic rules are on.", "rule.isOff": "Automatic rules are off.",
+  "rule.confirmTitle": "Switch the automatic rules on", "rule.confirmOne": "Approve the rule for {name}", "rule.confirmHelp": "Use the rules for real work only after the business confirmed them in writing. Your name, this confirmation and the exact list of rules are kept in the log.",
+  "rule.confirmedBy": "Confirmed by", "rule.confirmedOn": "Confirmed on", "rule.reference": "Where is it written (letter, e-mail)", "rule.invoiceReason": "Reason for other prices than the rules (at least 10 letters)",
   "rule.savedWith": "Saved by rule: {service}.", "rule.savedOther": "Other values were entered: {reason}",
 
   "people.employee": "Work is for (employee)", "people.pro": "PRO", "people.save": "Save people", "people.saved": "Saved.",
@@ -123,7 +126,8 @@ export const en = {
   "set.nothing": "Nothing was changed.", "set.saved": "Settings saved.", "set.planned": "Planned for {date}.", "set.sent": "Sent to the owner or CFO for approval.",
   "set.missing": "Still open", "set.version": "Settings version {n}", "set.historyHelp": "A change counts from its first day. Saved entries and invoices are not calculated again.", "set.noHistory": "No changes yet.",
   "set.no.": "No", "set.status": "Status", "set.change": "Change", "set.by": "Asked by", "set.decidedBy": "Decided by", "set.yes": "Yes", "set.no": "No",
-  "set.applied": "In use", "set.scheduled": "Planned", "set.proposed": "Waiting approval", "set.rejected": "Rejected", "set.cancelled": "Cancelled",
+  "set.applied": "In use", "set.scheduled": "Planned", "set.proposed": "Waiting approval", "set.rejected": "Rejected", "set.cancelled": "Cancelled", "set.conflict": "Not started",
+  "set.now": "The value now is {value}", "set.askedFrom": "asked when it was {value}", "set.approveNow": "Approve anyway", "set.approveNowAsk": "The present value is another one than in the request. Replace the present value?", "set.autoRules": "Automatic service rules",
   "set.approve": "Approve", "set.approvedOk": "Approved.", "set.reject": "Reject", "set.rejectedOk": "Rejected.", "set.cancel": "Cancel", "set.cancelAsk": "Cancel this planned change?", "set.cancelledOk": "Cancelled.",
 } as const;
 

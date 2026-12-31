@@ -15,6 +15,9 @@
     <ProjectReference Include="..\..\src\ProBookz.Api\ProBookz.Api.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Fixtures\*.csv" LogicalName="%(Filename)" />
+  </ItemGroup>
+  <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>
 </Project>

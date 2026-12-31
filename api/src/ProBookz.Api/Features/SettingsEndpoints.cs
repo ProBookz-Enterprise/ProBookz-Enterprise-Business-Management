@@ -19,7 +19,7 @@ public static class SettingsEndpoints
         g.MapGet("", async (SettingsService svc) => Results.Ok(await svc.HistoryAsync()));
         g.MapPost("", async (ProposeInput input, SettingsService svc) => Results.Ok(await svc.ProposeAsync(input)));
         g.MapPost("{id:guid}/{decision:regex(^(approve|reject|cancel)$)}", async (Guid id, string decision, DecisionInput? input, SettingsService svc) =>
-            Results.Ok(await svc.DecideAsync(id, decision, input?.Note))).RequireRoles(Roles.Approvers);
+            Results.Ok(await svc.DecideAsync(id, decision, input?.Note, input?.AcceptVersion))).RequireRoles(Roles.Approvers);
 
         // one call that loads every list the screens need for dropdowns
         t.MapGet("/lookups", async (AppDbContext db) => new

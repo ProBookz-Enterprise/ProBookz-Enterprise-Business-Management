@@ -20,7 +20,7 @@ public static class ReportEndpoints
 
     public static void MapReportEndpoints(this RouteGroupBuilder t)
     {
-        var g = t.MapGroup("/reports").RequireModule("reports").RequireRoles(Roles.Office).WithTags("Reports");
+        var g = t.MapGroup("/reports").RequireModule("reports").RequireRoles(Roles.Office).SaveOnce().WithTags("Reports");
 
         // ---------- dashboard ----------
         t.MapGet("/dashboard", async (LedgerLoader loader, ITenantContext tc) =>
@@ -205,8 +205,17 @@ public static class ReportEndpoints
                     serviceCharge = R2(pl.Records.Sum(r => r.ServiceCharge)), discount = R2(pl.Records.Sum(r => r.CusDiscount)),
                     agentCommission = R2(pl.Records.Sum(r => r.AgentCommission)), agentFee = R2(pl.Records.Sum(r => r.AgentFee)),
                 },
-                pl.Profit, unrecognized, referral = pl.Referral, expenses = pl.ExpenseTotal, net = pl.Net, byService, byCategory, months,
+                pl.Profit, unrecognized, referral = pl.Referral, pl.ReferralNotFinished, expenses = pl.ExpenseTotal, net = pl.Net, byService, byCategory, months,
             };
+        }).RequireRoles(Roles.Finance);
+
+        // ---------- for the finance reviewer: every effect of a period, checked against the balances ----------
+        g.MapGet("/finance-check", async (DateOnly? from, DateOnly? to, LedgerLoader loader) =>
+        {
+            var l = await loader.LoadAsync();
+            var (f, tt) = (from ?? MonthStart(l.Today), to ?? l.Today);
+            Db.Require(f <= tt, "The first day is after the last day.");
+            return Results.Ok(l.Check(f, tt));
         }).RequireRoles(Roles.Finance);
 
         // ---------- commission (staff / PRO referral) ----------
@@ -277,7 +286,7 @@ public static class ReportEndpoints
         }).RequireModule("partners").RequireRoles(Roles.Approvers);
 
         // ---------- VAT ----------
-        var v = t.MapGroup("/vat").RequireModule("vat").RequireRoles(Roles.Finance).WithTags("VAT");
+        var v = t.MapGroup("/vat").RequireModule("vat").RequireRoles(Roles.Finance).SaveOnce().WithTags("VAT");
         v.MapGet("", async (DateOnly? date, LedgerLoader loader) =>
         {
             var l = await loader.LoadAsync();
