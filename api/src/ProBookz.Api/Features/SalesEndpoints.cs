@@ -12,21 +12,26 @@ namespace ProBookz.Api.Features;
 public static class SalesEndpoints
 {
     public sealed record InvoicePaymentRequest(decimal Amount, Guid Into, DateOnly? Date, string? Note);
-    public sealed record WorkUpdate(Guid? AgentId, Guid? CashBookId, decimal AgentCommission, decimal AgentFee, string Action, DateOnly? CompletedOn);
+    public sealed record WorkUpdate(Guid? AgentId, Guid? CashBookId, decimal AgentCommission, decimal AgentFee, string Action, DateOnly? CompletedOn, string? OverrideReason = null);
+    public sealed record PeopleInput(Guid? BeneficiaryId, Guid? RepresentativeId);
     public sealed record RejectRequest(string? Reason);
     public sealed record ApproveAllRequest(string Step);
     public sealed record RecordEdit(DateOnly Date, Guid? CustomerId, Guid? StaffId, string Application, string? ApplicationNo, decimal Amount, Guid? CashBookId,
-        Guid? AgentId, decimal CusDiscount, decimal ServiceCharge, decimal VatAmount, decimal AgentCommission, decimal AgentFee);
+        Guid? AgentId, decimal CusDiscount, decimal ServiceCharge, decimal VatAmount, decimal AgentCommission, decimal AgentFee, string? OverrideReason = null);
 
     /// <summary>The profit is sent only to roles that may open the profit and loss report (GAP-042).</summary>
     public static object Row(Record r, Ledger l, Application.ITenantContext tc) => new
     {
         r.Id, r.Kind, r.TxnNo, r.Date, r.SubmitDate, r.CustomerId, r.StaffId, r.Application, r.ApplicationNo, r.Amount, r.CashBookId, r.AgentId,
-        r.CusDiscount, r.ServiceCharge, r.VatAmount, r.AgentCommission, r.AgentFee, r.Status, r.RejectReason, r.InvoiceId, r.WorkStatus, r.CompletedOn, r.DueDate, r.ExpiryDate,
+        r.CusDiscount, r.ServiceCharge, r.VatAmount, r.AgentCommission, r.AgentFee, r.Status, r.RejectReason, r.InvoiceId, r.WorkStatus, r.CompletedOn, r.DueDate, r.ExpiryDate, r.ServiceItemId, r.RuleSnapshot, r.BeneficiaryId, r.RepresentativeId,
         custTotal = R2(l.CustTotal(r)), 
         profit = SeesProfit(tc) ? R2(Ledger.Profit(r)) : (decimal?)null, recognizedProfit = SeesProfit(tc) ? R2(Ledger.RecognizedProfit(r)) : (decimal?)null,
         customerCard = l.IsCustCard(r), agentCard = l.IsAgentCard(r),
     };
+
+    /// <summary>An invoice line: the discount belongs to the invoice, so only the agent's side is checked.</summary>
+    private static async Task ApplyAgentRulesAsync(RuleService rules, Record r, string? reason) =>
+        await rules.ApplyAsync(r, r.Application, (await rules.ResolveAsync(r.Application, r.Amount, r.Date, r.AgentId, r.CustomerId)).Discount ?? 0, reason);
 
     private static bool SeesProfit(Application.ITenantContext tc) => Roles.Finance.Contains(tc.Role);
 
@@ -71,7 +76,7 @@ public static class SalesEndpoints
                 invoice = inv, state = inv.Status == InvoiceStatus.Void ? null : l.InvoiceState(inv),
                 customer = inv.CustomerId is { } c ? l.S.Customers.FirstOrDefault(x => x.Id == c) : null,
                 records = l.InvoiceRecords(id).Select(r => Row(r, l, tc)), payments,
-                settings = l.S.Settings,
+                settings = await SettingsService.ForDocumentAsync(db, l.S.Settings, inv.SettingsVersion),
             });
         });
 
@@ -114,14 +119,16 @@ public static class SalesEndpoints
             return Results.Ok(list);
         });
 
-        w.MapPost("/work-items/{id:guid}", async (Guid id, WorkUpdate u, AppDbContext db, Application.ITenantContext tc) =>
+        w.MapPost("/work-items/{id:guid}", async (Guid id, WorkUpdate u, AppDbContext db, RuleService rules, Application.ITenantContext tc) =>
         {
             var r = await db.Records.GetAsync(id, "Work item");
             Db.Require(r.InvoiceId != null, "Only invoice lines are work items.");
             // finishing or reopening the work stays possible after the approval; the money fields do not
             if (r.AgentId != u.AgentId || r.CashBookId != u.CashBookId || r.AgentCommission != R2(u.AgentCommission) || r.AgentFee != R2(u.AgentFee))
                 Db.RequireMayChange(r, await db.SettingsAsync(), tc);
+            var priced = (r.AgentId, r.AgentCommission, r.AgentFee) != (u.AgentId, R2(u.AgentCommission), R2(u.AgentFee));
             r.AgentId = u.AgentId; r.CashBookId = u.CashBookId; r.AgentCommission = R2(u.AgentCommission); r.AgentFee = R2(u.AgentFee);
+            if (priced && (await db.SettingsAsync()).AutoRules) await ApplyAgentRulesAsync(rules, r, u.OverrideReason);
             if (u.Action == "complete") { r.WorkStatus = WorkStatus.Completed; r.CompletedOn = u.CompletedOn ?? Db.Today(); }
             if (u.Action == "reopen") { r.WorkStatus = WorkStatus.Pending; r.CompletedOn = null; }
             await db.SaveChangesAsync();
@@ -151,10 +158,13 @@ public static class SalesEndpoints
             return Results.File(Encoding.UTF8.GetBytes(sb.ToString()), "text/csv", $"data-pool-{f:yyyy-MM-dd}-to-{tt:yyyy-MM-dd}.csv");
         });
 
-        d.MapPut("/records/{id:guid}", async (Guid id, RecordEdit e, AppDbContext db, Application.ITenantContext tc) =>
+        d.MapPut("/records/{id:guid}", async (Guid id, RecordEdit e, AppDbContext db, RuleService rules, Application.ITenantContext tc) =>
         {
             var r = await db.Records.GetAsync(id);
-            Db.RequireMayChange(r, await db.SettingsAsync(), tc);
+            var settings = await db.SettingsAsync();
+            Db.RequireMayChange(r, settings, tc);
+            object Priced() => (r.Date, r.CustomerId, r.AgentId, r.Application, r.Amount, r.AgentCommission, r.AgentFee, r.CusDiscount);
+            var before = Priced();
             r.StaffId = e.StaffId; r.AgentId = e.AgentId; r.CashBookId = e.CashBookId; r.AgentCommission = R2(e.AgentCommission); r.AgentFee = R2(e.AgentFee);
             if (r.InvoiceId == null)
             {
@@ -162,6 +172,33 @@ public static class SalesEndpoints
                 r.Date = e.Date; r.CustomerId = e.CustomerId; r.Application = e.Application.Trim(); r.ApplicationNo = e.ApplicationNo ?? "";
                 r.Amount = R2(e.Amount); r.CusDiscount = R2(e.CusDiscount); r.ServiceCharge = R2(e.ServiceCharge); r.VatAmount = R2(e.VatAmount);
             }
+            // the rules are asked again only when something they depend on was changed
+            if (settings.AutoRules && !Priced().Equals(before))
+                if (r.InvoiceId == null) await rules.ApplyAsync(r, r.Application, r.CusDiscount, e.OverrideReason);
+                else await ApplyAgentRulesAsync(rules, r, e.OverrideReason);
+            await db.SaveChangesAsync();
+            return Results.Ok(r);
+        });
+
+        // who the work is for; no amounts, so it stays possible after the approval
+        d.MapPut("/records/{id:guid}/people", async (Guid id, PeopleInput p, AppDbContext db) =>
+        {
+            var r = await db.Records.GetAsync(id);
+            if (p.BeneficiaryId is { } b && b != r.BeneficiaryId)
+            {
+                var company = await (from e in db.CompanyEmployees join c in db.Companies on e.CompanyId equals c.Id where e.Id == b select c).FirstOrDefaultAsync();
+                Db.Require(company != null, "The selected employee was not found.");
+                Db.Require(company!.CustomerId == null || company.CustomerId == r.CustomerId, $"This employee works for {company.Name}, which belongs to another customer.");
+            }
+            if (p.RepresentativeId is { } rep && rep != r.RepresentativeId)
+            {
+                var x = await db.Representatives.FirstOrDefaultAsync(x => x.Id == rep);
+                Db.Require(x != null, "The selected PRO was not found.");
+                Db.Require(x!.IsPro, $"{x.Name} is a referrer, not a PRO.");
+                Db.Require(r.CustomerId is { } cid && (x.CustomerIds.Contains(cid) || await db.Companies.AnyAsync(c => c.CustomerId == cid && x.CompanyIds.Contains(c.Id))),
+                    $"{x.Name} is not linked to this customer or one of its companies.");
+            }
+            r.BeneficiaryId = p.BeneficiaryId; r.RepresentativeId = p.RepresentativeId;
             await db.SaveChangesAsync();
             return Results.Ok(r);
         });

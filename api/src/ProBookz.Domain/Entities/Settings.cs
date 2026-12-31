@@ -5,6 +5,13 @@ public class TenantSettings
 {
     public Guid TenantId { get; set; }
 
+    /// <summary>Goes up with every change; each version is a row in <see cref="SettingsRevision"/>. 0 = as at sign-up or before P02.</summary>
+    public int Version { get; set; }
+    /// <summary>The one opening date for all opening balances. Set by the opening workbench only.</summary>
+    public DateOnly? OpeningDate { get; set; }
+    /// <summary>Commission, agent fee and discount come from the approved service rules. Off until the business decides PB-Q21 and PB-Q22.</summary>
+    public bool AutoRules { get; set; }
+
     public string BusinessName { get; set; } = "My Business Services";
     public string TradeName { get; set; } = "";
     public string Address { get; set; } = "";

@@ -86,6 +86,14 @@ Money is `numeric(14,2)`, dates are `date`, timestamps `timestamptz`. Soft-delet
 These live in `ProBookz.Application/Ledger` as pure functions with unit tests that reuse the offline demo
 figures as expected values (e.g. Al Noor 1,992.50; Amer payable 2,200; ADCB Visa owed 4,050).
 
+## Master data, rules and openings (P02)
+
+- **Separate parties**: customer, company, employee (beneficiary), agent, PRO / referrer (`Representative`), staff, partner and user login are separate records. A record can carry a beneficiary and a PRO.
+- **Rules** (`ServiceRule`: agent, customer, amount) are drafted, approved and stopped, never edited after approval. Order: the amount step picks the service; then customer before group before all, agent before every agent; the latest first day on or before the entry date wins. "Not set" and 0 are different.
+- **Snapshots**: an entry keeps its amounts, its agent settlement (`AgentSettlement`) and the rules used. Later changes of a rule, name or agent never recalculate it.
+- **Settings** change only through `SettingsService`: one `SettingsRevision` per change with old and new values, proposer, decider and first day. Planned changes start with the first request of that day.
+- **Openings** change only through `OpeningService`: preview gives a hash, saving needs the same hash, and each saving is one `OpeningBatch` that the database refuses to change or delete.
+
 ## API conventions
 
 REST under `/api/v1/{module}`; JSON; JWT access token (15 min) + refresh token (httpOnly cookie);

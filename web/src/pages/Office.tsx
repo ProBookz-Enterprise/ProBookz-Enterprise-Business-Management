@@ -1,20 +1,22 @@
 import { useState, type ReactNode } from "react";
 import { api } from "../api";
-import { act, daysUntil, fmtDate, money, nameIn, setQuery, todayStr, useApi, useLookups, useRoute, type Lookups } from "../lib";
+import { act, daysUntil, fmtDate, invalidateLookups, money, nameIn, setQuery, todayStr, useApi, useLookups, useRoute, type Lookups } from "../lib";
 import { Badge, Card, ConfirmButton, D, ErrorBox, Loading, Money, Page, RecordForm, Table, Tabs, kv, opts, type Col, type FieldSpec } from "../ui";
 import { Scans, type ScanOwner } from "../files";
+import { ArchiveButton } from "./Lists";
 
 type Row = Record<string, unknown> & { id: string };
 
 /** Add / edit / delete block for one table, used across office & documents. */
-function CrudBlock({ title, path, fields, cols, defaults, actions, filter, noun = "item", scans }: {
+function CrudBlock({ title, path, fields, cols, defaults, actions, filter, noun = "item", scans, archive }: {
   title: string; path: string; fields: FieldSpec[]; cols: Col<Row>[]; defaults?: Record<string, unknown>;
-  actions?: (r: Row, reload: () => void) => ReactNode; filter?: (r: Row) => boolean; noun?: string; scans?: ScanOwner;
+  actions?: (r: Row, reload: () => void) => ReactNode; filter?: (r: Row) => boolean; noun?: string; scans?: ScanOwner; archive?: boolean;
 }) {
   const { data, error, reload } = useApi<Row[]>(path);
   const [editing, setEditing] = useState<Row | "new" | null>(null);
   const [scanFor, setScanFor] = useState<string | null>(null);
-  const rows = filter ? data?.filter(filter) : data;
+  const [old, setOld] = useState(false);
+  const rows = data?.filter((r) => (!filter || filter(r)) && (!archive || old || !r.archivedAt));
   return (
     <Card title={title} actions={!editing && <button className="btn sm" onClick={() => setEditing("new")}>Add {noun}</button>}>
       {error && <ErrorBox error={error} />}
@@ -25,10 +27,11 @@ function CrudBlock({ title, path, fields, cols, defaults, actions, filter, noun 
         </div>
       )}
       {scans && scanFor && <Scans ownerType={scans} ownerId={scanFor} onClose={() => setScanFor(null)} />}
-      <Table rows={rows} rowKey={(r) => r.id} onRow={(r) => setEditing(r)} cols={[
+      <Table rows={rows} rowKey={(r) => r.id} onRow={(r) => { if (!r.archivedAt) setEditing(r); }} cols={[
         ...cols,
-        { h: "", c: (r) => <span className="row" onClick={(e) => e.stopPropagation()}>{actions?.(r, reload)}{scans && <button className="lnk" onClick={() => setScanFor(r.id)}>Scans</button>}<ConfirmButton label="Delete" confirm={`Delete this ${noun}?`} onClick={() => act(() => api.del(`${path}/${r.id}`), "Deleted.").then(reload)} /></span> },
+        { h: "", c: (r) => <span className="row" onClick={(e) => e.stopPropagation()}>{actions?.(r, reload)}{scans && <button className="lnk" onClick={() => setScanFor(r.id)}>Scans</button>}{archive && <ArchiveButton path={path} row={r} done={() => { void reload(); invalidateLookups(); }} />}<ConfirmButton label="Delete" confirm={`Delete this ${noun}?`} onClick={() => act(() => api.del(`${path}/${r.id}`), "Deleted.").then(reload)} /></span> },
       ]} />
+      {archive && <label className="check small"><input type="checkbox" checked={old} onChange={(e) => setOld(e.target.checked)} /> Show archived</label>}
     </Card>
   );
 }
@@ -38,7 +41,7 @@ const expiryBadge = (d: string | null | undefined, warn = 30) => {
   if (n === null) return null;
   return <Badge text={n < 0 ? `Expired ${-n}d ago` : `${n} days`} tone={n < 0 ? "red" : n <= warn ? "amber" : "green"} />;
 };
-const banks = (lk: Lookups) => lk.cashBooks.filter((c) => c.type === "debit" && !c.isCustomerCard && !c.isServiceAgentCard);
+const banks = (lk: Lookups) => lk.cashBooks.filter((c) => !c.archived && c.type === "debit" && !c.isCustomerCard && !c.isServiceAgentCard);
 const ask = (q: string, def = "") => window.prompt(q, def);
 
 // ---------------- office admin ----------------
@@ -164,13 +167,13 @@ export function Companies() {
   const company = list.data?.find((c) => c.id === sel);
   return (
     <Page title={company ? String(company.name) : "Companies"} actions={company && <button className="btn2" onClick={() => setQuery({ id: null })}>All companies</button>}>
-      {!company && <CrudBlock title="Customer companies" path="/companies" noun="company"
+      {!company && <CrudBlock title="Customer companies" path="/companies" noun="company" archive
         fields={[{ k: "name", l: "Company name", req: true }, { k: "customerId", l: "Linked customer", t: "select", o: opts(lk.customers) }, { k: "note", l: "Note" }]}
         cols={[{ h: "Company", c: (r) => <b>{String(r.name)}</b> }, { h: "Customer", c: (r) => nameIn(lk.customers, r.customerId as string) }]}
         actions={(r) => <button className="lnk" onClick={() => setQuery({ id: r.id })}>Open</button>} />}
       {company && <>
         <DocsBlock ownerType="company" ownerId={company.id} types={lk.settings.companyDocTypes} />
-        <CrudBlock title="Employees" path="/company-employees" noun="employee" filter={(r) => r.companyId === company.id}
+        <CrudBlock title="Employees" path="/company-employees" noun="employee" archive filter={(r) => r.companyId === company.id}
           fields={[{ k: "name", l: "Name", req: true }, { k: "phone", l: "Phone" }, { k: "nationality", l: "Nationality" }]} defaults={{ companyId: company.id }}
           cols={[{ h: "Employee", c: (r) => <a href={`#/employees?id=${r.id}`} onClick={(e) => e.stopPropagation()}>{String(r.name)}</a> }, { h: "Phone", c: (r) => String(r.phone ?? "") }, { h: "Nationality", c: (r) => String(r.nationality ?? "") }]} />
       </>}
@@ -187,7 +190,7 @@ export function Employees() {
   const emp = list.data?.find((c) => c.id === sel);
   return (
     <Page title={emp ? String(emp.name) : "Employees"} actions={emp && <button className="btn2" onClick={() => setQuery({ id: null })}>All employees</button>}>
-      {!emp && <CrudBlock title="Employees of customer companies" path="/company-employees" noun="employee" scans="company-employee"
+      {!emp && <CrudBlock title="Employees of customer companies" path="/company-employees" noun="employee" archive scans="company-employee"
         fields={[{ k: "name", l: "Name", req: true }, { k: "companyId", l: "Company", t: "select", o: opts(lk.companies), req: true }, { k: "phone", l: "Phone" }, { k: "nationality", l: "Nationality" }]}
         cols={[{ h: "Employee", c: (r) => <b>{String(r.name)}</b> }, { h: "Company", c: (r) => nameIn(lk.companies, r.companyId as string) }, { h: "Phone", c: (r) => String(r.phone ?? "") }]}
         actions={(r) => <button className="lnk" onClick={() => setQuery({ id: r.id })}>Documents</button>} />}

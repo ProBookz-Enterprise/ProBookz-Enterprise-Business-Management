@@ -194,7 +194,7 @@ export function PayrollRunPage({ id }: { id: string }) {
   if (!data || !lk) return <Page title="Payroll"><Loading /></Page>;
   const draft = data.run.status === "draft";
   const owner = can("owner", "cfo");
-  const banks = lk.cashBooks.filter((c) => c.type === "debit" && !c.isCustomerCard && !c.isServiceAgentCard);
+  const banks = lk.cashBooks.filter((c) => !c.archived && c.type === "debit" && !c.isCustomerCard && !c.isServiceAgentCard);
   const slipLine = data.lines.find((l) => l.line.id === slip);
   return (
     <Page title={`Payroll ${monthLabel(data.run.month)}`} actions={<>

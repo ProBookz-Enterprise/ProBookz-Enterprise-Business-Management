@@ -220,7 +220,7 @@ export function Commission() {
       {error && <ErrorBox error={error} />}
       <Card>
         <RangeFilter from={from} to={to}>
-          {lk && <select value={payFrom} onChange={(e) => setPayFrom(e.target.value)}><option value="">Pay from…</option>{lk.cashBooks.filter((c) => c.type === "debit" && !c.isCustomerCard && !c.isServiceAgentCard).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>}
+          {lk && <select value={payFrom} onChange={(e) => setPayFrom(e.target.value)}><option value="">Pay from…</option>{lk.cashBooks.filter((c) => !c.archived && c.type === "debit" && !c.isCustomerCard && !c.isServiceAgentCard).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>}
         </RangeFilter>
         <Table rows={data} rowKey={(r) => r.group.id} cols={[
           { h: "Group", c: (r) => <button className="lnk" onClick={() => setOpen(open === r.group.id ? null : r.group.id)}>{r.group.name}</button> },
@@ -317,7 +317,7 @@ export function Vat() {
             <label>Filed on<input type="date" value={f.filedOn} onChange={(e) => setF({ ...f, filedOn: e.target.value })} /></label>
             <label>FTA reference<input value={f.reference} onChange={(e) => setF({ ...f, reference: e.target.value })} /></label>
             <label>Paid on<input type="date" value={f.paidOn} onChange={(e) => setF({ ...f, paidOn: e.target.value })} /></label>
-            {f.paidOn && lk && <label>Paid from<select value={f.payFrom} onChange={(e) => setF({ ...f, payFrom: e.target.value })}><option value="">(don't record payment)</option>{lk.cashBooks.filter((c) => c.type === "debit").map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>}
+            {f.paidOn && lk && <label>Paid from<select value={f.payFrom} onChange={(e) => setF({ ...f, payFrom: e.target.value })}><option value="">(don't record payment)</option>{lk.cashBooks.filter((c) => !c.archived && c.type === "debit").map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>}
             <div className="wide"><button className="btn">Save</button></div>
           </form>
         </Card>

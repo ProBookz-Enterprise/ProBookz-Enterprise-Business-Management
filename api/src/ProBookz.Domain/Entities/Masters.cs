@@ -55,7 +55,7 @@ public class Staff : TenantEntity
     public string Notes { get; set; } = "";
 }
 
-public class Agent : TenantEntity
+public class Agent : TenantEntity, IArchivable
 {
     public string Name { get; set; } = "";
     public string Phone { get; set; } = "";
@@ -64,9 +64,34 @@ public class Agent : TenantEntity
     public decimal OpeningPayable { get; set; }
     public decimal OpeningReceivable { get; set; }
     public string Note { get; set; } = "";
+    public DateTimeOffset? ArchivedAt { get; set; }
+    public string ArchiveReason { get; set; } = "";
 }
 
-public class Customer : TenantEntity
+/// <summary>Only sorts customers together (reports, prices). Deleting a group keeps its customers.</summary>
+public class CustomerGroup : TenantEntity
+{
+    public string Name { get; set; } = "";
+    public string Note { get; set; } = "";
+}
+
+/// <summary>A person who acts for customers: a customer's PRO, or somebody who brings customers. Not a login, not a service agent.</summary>
+public class Representative : TenantEntity, IArchivable
+{
+    public string Name { get; set; } = "";
+    public string Phone { get; set; } = "";
+    public string Email { get; set; } = "";
+    public bool IsPro { get; set; } = true;
+    public bool IsReferrer { get; set; }
+    /// <summary>One PRO can act for many companies and customers.</summary>
+    public List<Guid> CompanyIds { get; set; } = [];
+    public List<Guid> CustomerIds { get; set; } = [];
+    public string Note { get; set; } = "";
+    public DateTimeOffset? ArchivedAt { get; set; }
+    public string ArchiveReason { get; set; } = "";
+}
+
+public class Customer : TenantEntity, IArchivable
 {
     public string Name { get; set; } = "";
     public string Phone { get; set; } = "";
@@ -83,9 +108,12 @@ public class Customer : TenantEntity
     public string CreditMode { get; set; } = "warn";
     public bool OnHold { get; set; }
     public string HoldReason { get; set; } = "";
+    public Guid? GroupId { get; set; }
+    public DateTimeOffset? ArchivedAt { get; set; }
+    public string ArchiveReason { get; set; } = "";
 }
 
-public class CashBook : TenantEntity
+public class CashBook : TenantEntity, IArchivable
 {
     public string Name { get; set; } = "";
     /// <summary>debit (cash/bank) | credit (card) | loan</summary>
@@ -98,14 +126,18 @@ public class CashBook : TenantEntity
     public int? StatementDay { get; set; }
     public int? DueDay { get; set; }
     public decimal? AlertPercent { get; set; }
+    public DateTimeOffset? ArchivedAt { get; set; }
+    public string ArchiveReason { get; set; } = "";
 }
 
-public class Owner : TenantEntity
+public class Owner : TenantEntity, IArchivable
 {
     public string Name { get; set; } = "";
     public decimal Share { get; set; }
     public decimal OpeningBalance { get; set; }
     public string Phone { get; set; } = "";
+    public DateTimeOffset? ArchivedAt { get; set; }
+    public string ArchiveReason { get; set; } = "";
 }
 
 public class Package : TenantEntity

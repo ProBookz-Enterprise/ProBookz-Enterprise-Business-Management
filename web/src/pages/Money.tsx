@@ -1,12 +1,12 @@
 import { useState, type FormEvent } from "react";
 import { api, qs } from "../api";
-import { FINANCE, act, fmtDate, money, nameIn, num, setQuery, todayStr, useApi, useAuth, useLookups, useRoute, waLink, type Lookups } from "../lib";
+import { FINANCE, act, fmtDate, live, money, nameIn, num, setQuery, todayStr, useApi, useAuth, useLookups, useRoute, waLink, type Lookups } from "../lib";
 import { Badge, Card, ConfirmButton, D, ErrorBox, Loading, Money, Page, RangeFilter, Stat, Table, Tabs, sum, useRange } from "../ui";
 import { Scans } from "../files";
 
 const PARTY_TYPES: [string, string][] = [["customer", "Customer"], ["cashBook", "Cash / bank / card"], ["agent", "Service agent"], ["staff", "Staff"], ["owner", "Partner"]];
 const partyList = (lk: Lookups, type: string) =>
-  type === "customer" ? lk.customers : type === "agent" ? lk.agents : type === "cashBook" ? lk.cashBooks : type === "staff" ? lk.staff : lk.owners;
+  type === "customer" ? lk.customers : type === "agent" ? lk.agents : type === "cashBook" ? live(lk.cashBooks) : type === "staff" ? lk.staff : lk.owners;
 
 function PartyPicker({ label, type, id, onChange, lk }: { label: string; type: string; id: string; onChange: (type: string, id: string) => void; lk: Lookups }) {
   return (
@@ -289,14 +289,14 @@ export function Cards() {
           <form className="row" style={{ marginTop: 10 }} onSubmit={async (e) => { e.preventDefault(); if (await act(() => api.post(`/cards/${pay.id}/pay`, { date: todayStr(), fromCashBookId: pay.from, amount: pay.amount }), "Card payment saved.")) { setPay(null); reload(); } }}>
             <b>Pay {nameIn(lk.cashBooks, pay.id)}</b>
             <input type="number" step="0.01" min="0.01" value={pay.amount} onChange={(e) => setPay({ ...pay, amount: num(e.target.value) })} style={{ width: 130 }} />
-            <select required value={pay.from} onChange={(e) => setPay({ ...pay, from: e.target.value })}><option value="">From bank…</option>{lk.cashBooks.filter((c) => c.type === "debit" && !c.isCustomerCard && !c.isServiceAgentCard).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
+            <select required value={pay.from} onChange={(e) => setPay({ ...pay, from: e.target.value })}><option value="">From bank…</option>{lk.cashBooks.filter((c) => !c.archived && c.type === "debit" && !c.isCustomerCard && !c.isServiceAgentCard).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
             <button className="btn sm">Save</button><button type="button" className="lnk" onClick={() => setPay(null)}>Cancel</button>
           </form>
         )}
       </Card>
       {lk && <Card title="Add a card statement">
         <form className="form g4" onSubmit={async (e) => { e.preventDefault(); if (await act(() => api.post("/card-statements", st), "Statement saved.")) reload(); }}>
-          <label>Card<select required value={st.cashBookId} onChange={(e) => setSt({ ...st, cashBookId: e.target.value })}><option value="">Choose…</option>{lk.cashBooks.filter((c) => c.type === "credit").map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+          <label>Card<select required value={st.cashBookId} onChange={(e) => setSt({ ...st, cashBookId: e.target.value })}><option value="">Choose…</option>{lk.cashBooks.filter((c) => !c.archived && c.type === "credit").map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
           <label>Statement date<input type="date" required value={st.statementDate} onChange={(e) => setSt({ ...st, statementDate: e.target.value })} /></label>
           <label>Due date<input type="date" required value={st.dueDate} onChange={(e) => setSt({ ...st, dueDate: e.target.value })} /></label>
           <label>Statement amount<input type="number" step="0.01" required value={st.amount || ""} onChange={(e) => setSt({ ...st, amount: num(e.target.value) })} /></label>
@@ -340,7 +340,7 @@ function LoanDetail({ l, lk, onSaved }: { l: LoanView; lk: Lookups; onSaved: () 
   const [v, setV] = useState({ lender: d?.lender ?? "", loanAmount: d?.loanAmount ?? 0, startDate: d?.startDate ?? "", interestRate: d?.interestRate ?? 0, installment: d?.installment ?? 0, dueDay: d?.dueDay ?? 0, payFromCashBookId: d?.payFromCashBookId ?? "", remindDays: d?.remindDays ?? 5 });
   const [p, setP] = useState({ date: todayStr(), fromCashBookId: d?.payFromCashBookId ?? "", amount: d?.installment ?? 0 });
   const sched = useApi<{ date: string; payment: number; interest: number; principal: number; balance: number }[]>(`/loans/${l.cashBook.id}/schedule`);
-  const banks = lk.cashBooks.filter((c) => c.type === "debit" && !c.isCustomerCard && !c.isServiceAgentCard);
+  const banks = lk.cashBooks.filter((c) => !c.archived && c.type === "debit" && !c.isCustomerCard && !c.isServiceAgentCard);
   return (
     <>
       <form className="form g4" onSubmit={async (e) => { e.preventDefault(); if (await act(() => api.put(`/loans/${l.cashBook.id}/details`, { ...v, startDate: v.startDate || null, dueDay: v.dueDay || null, payFromCashBookId: v.payFromCashBookId || null }), "Saved.")) { onSaved(); sched.reload(); } }}>
@@ -393,7 +393,7 @@ export function BankImport() {
     <Page title="Bank statement">
       <Card>
         <div className="row"><label>Bank account
-          <select value={book} onChange={(e) => setQuery({ book: e.target.value })}><option value="">Choose…</option>{lk.cashBooks.filter((c) => !c.isCustomerCard && !c.isServiceAgentCard).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
+          <select value={book} onChange={(e) => setQuery({ book: e.target.value })}><option value="">Choose…</option>{lk.cashBooks.filter((c) => !c.archived && !c.isCustomerCard && !c.isServiceAgentCard).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
         </label></div>
       </Card>
       {book && <>

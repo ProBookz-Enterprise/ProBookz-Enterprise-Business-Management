@@ -1,6 +1,9 @@
 import { useState } from "react";
 import { api, download, type Role, type Session } from "../api";
 import { act, fmtDT, fmtDate, go, invalidateLookups, nameIn, todayStr, toastErr, toastOk, useApi, waLink, useAuth, useLookups, type Settings } from "../lib";
+import { t } from "../i18n";
+import type { Key } from "../locales/en";
+import { APPROVERS } from "../nav";
 import { Badge, Card, ConfirmButton, ErrorBox, Loading, Page, RecordForm, Stat, Table, Tabs, kv, type FieldSpec } from "../ui";
 
 // ---------------- settings ----------------
@@ -22,6 +25,7 @@ const SETTINGS_GROUPS: [string, string, FieldSpec[]][] = [
     { k: "defaultAgentFee", l: "Default agent fee", t: "number" }, { k: "defaultCommissionSettlement", l: "New agents: commission", t: "select", o: [["deducted", "Deducted"], ["deferred", "Paid later"]], req: true },
     { k: "expiryWarningDays", l: "Warn about expiry days before", t: "number", step: "1" },
     { k: "approvals", l: "New entries need approval (manager, then owner/CFO)", t: "check", wide: true },
+    { k: "autoRules", l: "Use the approved service rules for commission, agent fee and discount", t: "check", wide: true },
     { k: "hideUnapproved", l: "Reports show approved entries only", t: "check", wide: true },
   ]],
   ["lists", "Lists", [
@@ -39,20 +43,72 @@ const SETTINGS_GROUPS: [string, string, FieldSpec[]][] = [
 
 export function SettingsPage() {
   const { data, error, setData } = useApi<Settings>("/settings");
+  const history = useApi<History>("/settings/revisions");
+  const { can } = useAuth();
   const [tab, setTab] = useState("business");
+  const [plan, setPlan] = useState({ from: todayStr(), reason: "" });
   if (error) return <Page title="Settings"><ErrorBox error={error} /></Page>;
   if (!data) return <Page title="Settings"><Loading /></Page>;
-  const group = SETTINGS_GROUPS.find((g) => g[0] === tab)!;
+  const group = SETTINGS_GROUPS.find((g) => g[0] === tab);
+  const saved = (s: Settings) => { setData(s); setPlan({ from: todayStr(), reason: "" }); invalidateLookups(); void history.reload(); };
+  // a plain change is saved at once; with a later day, a reason, or a protected field of a manager it becomes a planned change
+  const save = async (v: Record<string, unknown>) => {
+    const old = data as unknown as Record<string, unknown>;
+    const changes = Object.fromEntries(Object.entries(v).filter(([k, x]) => JSON.stringify(x ?? null) !== JSON.stringify(old[k] ?? null)));
+    if (!Object.keys(changes).length) { toastOk(t("set.nothing")); return; }
+    const ask = !can(...APPROVERS) && Object.keys(changes).some((k) => history.data?.needApproval.includes(k));
+    try {
+      if (!ask && plan.from <= todayStr() && !plan.reason.trim()) { saved(await api.put<Settings>("/settings", v)); toastOk("Settings saved."); return; }
+      const r = await api.post<{ status: string }>("/settings/revisions", { changes, effectiveFrom: plan.from, reason: plan.reason });
+      saved(await api.get<Settings>("/settings"));
+      toastOk(t(r.status === "applied" ? "set.saved" : r.status === "scheduled" ? "set.planned" : "set.sent", { date: fmtDate(plan.from) }));
+    } catch (e) { toastErr(e); }
+  };
   return (
     <Page title="Settings">
-      <Tabs value={tab} onChange={setTab} tabs={[...SETTINGS_GROUPS.map(([k, l]) => [k, l] as [string, string]), ["numbers", "Number prefixes"]]} />
-      <Card>
-        {tab !== "numbers"
-          ? <RecordForm key={tab} fields={group[2]} initial={data as unknown as Record<string, unknown>} cols={tab === "lists" ? 2 : 3}
-              onSubmit={async (v) => { try { const s = await api.put<Settings>("/settings", v); setData(s); invalidateLookups(); toastOk("Settings saved."); } catch (e) { toastErr(e); } }} />
-          : <Prefixes s={data} onSaved={(s) => { setData(s); invalidateLookups(); }} />}
-      </Card>
+      <Tabs value={tab} onChange={setTab} tabs={[...SETTINGS_GROUPS.map(([k, l]) => [k, l] as [string, string]), ["numbers", "Number prefixes"], ["history", t("set.history")]]} />
+      {tab === "history" ? <SettingsHistory h={history.data} error={history.error} done={async () => saved(await api.get<Settings>("/settings"))} /> : <Card>
+        {group
+          ? <><RecordForm key={tab + data.version} fields={group[2]} initial={data as unknown as Record<string, unknown>} cols={tab === "lists" ? 2 : 3}
+              onSubmit={save} />
+            <div className="row" style={{ marginTop: 14 }}>
+              <label>{t("set.from")}<input type="date" min={todayStr()} value={plan.from} onChange={(e) => setPlan({ ...plan, from: e.target.value || todayStr() })} /></label>
+              <label>{t("set.reason")}<input maxLength={300} value={plan.reason} onChange={(e) => setPlan({ ...plan, reason: e.target.value })} /></label>
+              <span className="muted small">{t(can(...APPROVERS) ? "set.planHelp" : "set.askHelp")}</span>
+            </div></>
+          : <Prefixes s={data} onSaved={saved} />}
+      </Card>}
     </Page>
+  );
+}
+
+interface Revision { id: string; version: number | null; status: string; effectiveFrom: string; changes: Record<string, { from: unknown; to: unknown }>; reason: string; decisionNote: string; createdAt: string; appliedAt: string | null; proposedBy: string; decidedBy: string }
+interface History { version: number; missing: string[]; needApproval: string[]; revisions: Revision[] }
+const fieldName = (k: string) => k === "prefixes" ? "Number prefixes" : SETTINGS_GROUPS.flatMap((g) => g[2]).find((f) => f.k === k)?.l ?? k;
+const fieldValue = (v: unknown): string => v === true ? t("set.yes") : v === false ? t("set.no") : Array.isArray(v) ? v.join(", ") || "—" : v && typeof v === "object" ? Object.entries(v).map(([k, x]) => `${k}: ${x}`).join(", ") : String(v ?? "") || "—";
+
+function SettingsHistory({ h, error, done }: { h: History | undefined; error: string | null; done: () => void }) {
+  const { can } = useAuth();
+  const decide = (r: Revision, d: string, ok: Key) => act(() => api.post(`/settings/revisions/${r.id}/${d}`, {}), t(ok)).then((x) => { if (x) done(); });
+  if (error) return <ErrorBox error={error} />;
+  if (!h) return <Loading />;
+  const tone = { applied: "green", scheduled: "blue", proposed: "amber", rejected: "red", cancelled: "grey" } as unknown as Record<string, "green">;
+  return (
+    <>
+      {h.missing.length > 0 && <Card title={t("set.missing")}><ul>{h.missing.map((x) => <li key={x}>{x}</li>)}</ul></Card>}
+      <Card title={t("set.version", { n: h.version })}>
+        <p className="muted small">{t("set.historyHelp")}</p>
+        <Table rows={h.revisions} rowKey={(r) => r.id} empty={t("set.noHistory")} cols={[
+          { h: t("set.no."), c: (r) => r.version || "" }, { h: t("set.from"), c: (r) => fmtDate(r.effectiveFrom) }, { h: t("set.status"), c: (r) => <Badge text={t(`set.${r.status}` as Key)} tone={tone[r.status]} /> },
+          { h: t("set.change"), c: (r) => <>{Object.entries(r.changes).map(([k, c]) => <div key={k} className="small"><b>{fieldName(k)}:</b> {fieldValue(c.from)} → {fieldValue(c.to)}</div>)}</> },
+          { h: t("set.reason"), c: (r) => r.reason }, { h: t("set.by"), c: (r) => <>{r.proposedBy}<div className="small muted">{fmtDT(r.createdAt)}</div></> }, { h: t("set.decidedBy"), c: (r) => r.decidedBy },
+          { h: "", c: (r) => can(...APPROVERS) && <span className="row">
+            {r.status === "proposed" && <><button className="btn2 sm" onClick={() => decide(r, "approve", "set.approvedOk")}>{t("set.approve")}</button><button className="lnk red" onClick={() => decide(r, "reject", "set.rejectedOk")}>{t("set.reject")}</button></>}
+            {r.status === "scheduled" && <ConfirmButton label={t("set.cancel")} confirm={t("set.cancelAsk")} onClick={() => decide(r, "cancel", "set.cancelledOk")} />}
+          </span> },
+        ]} />
+      </Card>
+    </>
   );
 }
 
@@ -117,7 +173,7 @@ export function Audit() {
     <Page title="Audit log">
       {error && <ErrorBox error={error} />}
       <Card>
-        <p className="muted small">Every change to entries, invoices, payments, expenses, payroll, cheques, cash books, customers and agents — who did it and what changed.</p>
+        <p className="muted small">Every change to money, parties, service rules, opening balances and settings — who did it and what changed.</p>
         <Table rows={data} rowKey={(a) => a.id} onRow={(a) => setOpen(open === a.id ? null : a.id)} cols={[
           { h: "When", c: (a) => fmtDT(a.createdAt) }, { h: "Who", c: (a) => a.user ?? "system" },
           { h: "Action", c: (a) => <Badge text={a.action} tone={a.action === "deleted" ? "red" : a.action === "added" ? "green" : "blue"} /> },

@@ -14,12 +14,12 @@ public sealed record InvoiceInput(string Kind, DateOnly Date, Guid? CustomerId, 
     string? Note, DateOnly? DueDate, Guid? EnquiryId, List<InvoiceLineInput> Lines, decimal Paid = 0, Guid? PaidInto = null);
 public sealed record QuickEntryInput(DateOnly Date, Guid? CustomerId, string? NewCustomer, Guid? StaffId, string Application, string? ApplicationNo,
     decimal Amount, decimal ServiceCharge, decimal CusDiscount, DateOnly? DueDate, DateOnly? ExpiryDate, bool VatApplicable, bool VatInclusive,
-    bool ByAgent, Guid? AgentId, Guid? CashBookId, decimal AgentCommission, decimal AgentFee, bool CompleteNow, decimal Paid, Guid? PaidInto);
+    bool ByAgent, Guid? AgentId, Guid? CashBookId, decimal AgentCommission, decimal AgentFee, bool CompleteNow, decimal Paid, Guid? PaidInto, string? OverrideReason = null);
 public sealed record BulkRow(DateOnly Date, Guid CustomerId, string Application, string? ApplicationNo, decimal Amount, Guid? CashBookId, Guid? AgentId,
-    decimal CusDiscount, decimal ServiceCharge, decimal AgentCommission, decimal AgentFee, Guid? StaffId, bool Vat);
+    decimal CusDiscount, decimal ServiceCharge, decimal AgentCommission, decimal AgentFee, Guid? StaffId, bool Vat, string? OverrideReason = null);
 
 /// <summary>Invoices, quotations, quick entry and bulk entry — every invoice line becomes a <see cref="Record"/>.</summary>
-public sealed class InvoiceService(AppDbContext db, NumberService numbers, LedgerLoader loader, MoneyService money, ITenantContext tenant)
+public sealed class InvoiceService(AppDbContext db, NumberService numbers, LedgerLoader loader, MoneyService money, RuleService rules, ITenantContext tenant)
 {
     public async Task<Invoice> CreateAsync(InvoiceInput input, Func<Invoice, List<Record>, Task>? afterRecords = null)
     {
@@ -35,7 +35,7 @@ public sealed class InvoiceService(AppDbContext db, NumberService numbers, Ledge
             Kind = input.Kind, Status = input.Kind == InvoiceKind.Invoice ? InvoiceStatus.Open : InvoiceStatus.Draft,
             Date = input.Date, CustomerId = customerId, WalkIn = input.WalkIn?.Trim() ?? "", StaffId = input.StaffId, EnquiryId = input.EnquiryId,
             VatApplicable = input.VatApplicable, VatInclusive = input.VatInclusive && input.VatApplicable, VatRate = settings.VatRate,
-            Note = input.Note ?? "", DueDate = input.DueDate, Lines = lines,
+            Note = input.Note ?? "", DueDate = input.DueDate, Lines = lines, SettingsVersion = settings.Version,
         };
         Totals(inv);
 
@@ -137,7 +137,7 @@ public sealed class InvoiceService(AppDbContext db, NumberService numbers, Ledge
             : [new InvoiceLineInput(null, q.Application.Trim(), q.ApplicationNo, 1, q.Amount, q.ServiceCharge, q.CusDiscount, q.ExpiryDate, q.DueDate)];
         var input = new InvoiceInput(InvoiceKind.Invoice, q.Date, customerId, null, q.StaffId, q.VatApplicable, q.VatInclusive && pkg == null,
             pkg != null ? "Package: " + pkg.Name : "", q.DueDate, null, lines, q.Paid, q.PaidInto);
-        return await CreateAsync(input, (inv, recs) =>
+        return await CreateAsync(input, async (inv, recs) =>
         {
             for (var k = 0; k < recs.Count; k++)
             {
@@ -148,8 +148,16 @@ public sealed class InvoiceService(AppDbContext db, NumberService numbers, Ledge
                 r.AgentFee = k == 0 ? R2(q.AgentFee) : 0;
                 r.WorkStatus = q.CompleteNow ? WorkStatus.Completed : WorkStatus.Pending;
                 r.CompletedOn = q.CompleteNow ? inv.Date : null;
+                if (!settings.AutoRules) continue;
+                if (pkg != null && string.IsNullOrWhiteSpace(q.OverrideReason))
+                {
+                    // a package has one form for all its steps, so each step takes its own commission and fee from the rules
+                    var a = await rules.ResolveAsync(r.Application, r.Amount, r.Date, r.AgentId, r.CustomerId);
+                    Db.Require(a.Discount is null or 0, $"The rules give a discount on {a.Service}. Use an invoice or single entries for this package.");
+                    (r.AgentCommission, r.AgentFee) = (a.Commission ?? 0, a.AgentFee ?? 0);
+                }
+                await rules.ApplyAsync(r, r.Application, pkg != null ? 0 : q.CusDiscount, q.OverrideReason, pkg != null ? r.Application + ": " : "");
             }
-            return Task.CompletedTask;
         });
     }
 
@@ -164,13 +172,15 @@ public sealed class InvoiceService(AppDbContext db, NumberService numbers, Ledge
             if (row.Application.Trim() == "" && row.Amount == 0 && row.ServiceCharge == 0) continue;
             Db.Require(customers.TryGetValue(row.CustomerId, out var cust), $"Row {i + 1}: choose the customer.");
             var vat = row.Vat && cust!.VatApplicable ? R2((row.ServiceCharge - row.CusDiscount) * settings.VatRate / 100) : 0;
-            db.Records.Add(new Record
+            var rec = new Record
             {
                 Kind = RecordKind.Entry, TxnNo = await numbers.NextAsync("BILL"), Date = row.Date, CustomerId = row.CustomerId, StaffId = row.StaffId,
                 Application = row.Application.Trim() == "" ? "Service" : row.Application.Trim(), ApplicationNo = row.ApplicationNo ?? "",
                 Amount = R2(row.Amount), CashBookId = row.CashBookId, AgentId = row.AgentId, CusDiscount = R2(row.CusDiscount), ServiceCharge = R2(row.ServiceCharge),
                 VatAmount = vat, AgentCommission = R2(row.AgentCommission), AgentFee = R2(row.AgentFee), Status = Db.NewStatus(settings),
-            });
+            };
+            if (settings.AutoRules) await rules.ApplyAsync(rec, rec.Application, rec.CusDiscount, row.OverrideReason, $"Row {i + 1}: ");
+            db.Records.Add(rec);
             count++;
         }
         Db.Require(count > 0, "Nothing to save — fill at least one row.");

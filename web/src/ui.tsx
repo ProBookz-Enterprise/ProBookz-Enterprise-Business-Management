@@ -74,7 +74,8 @@ export function RangeFilter({ from, to, children }: { from: string; to: string; 
 }
 
 // ---------------- form fields ----------------
-export type Opt = [string, string];
+/** value, text, and true when it is only shown for old data and can't be chosen */
+export type Opt = [string, string, boolean?];
 export interface FieldSpec {
   k: string; l: string;
   t?: "text" | "number" | "date" | "select" | "check" | "textarea" | "list" | "multi" | "email" | "month";
@@ -91,7 +92,7 @@ export function Field({ f, value, onChange }: { f: FieldSpec; value: unknown; on
         <select value={(value as string) ?? ""} required={f.req} onChange={(e) => onChange(e.target.value || null)}>
           {(f.blank !== undefined || !f.req) && <option value="">{f.blank ?? "—"}</option>}
           {f.req && f.blank === undefined && !value && <option value="">{t("ui.choose")}</option>}
-          {(f.o ?? []).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          {(f.o ?? []).map(([v, l, off]) => (!off || v === value) && <option key={v} value={v}>{l}</option>)}
         </select>
         {f.help && <small className="muted">{f.help}</small>}
       </label>
@@ -101,7 +102,7 @@ export function Field({ f, value, onChange }: { f: FieldSpec; value: unknown; on
     return (
       <div className="wide multi">{label}
         <div className="multi-box">
-          {(f.o ?? []).map(([v, l]) => (
+          {(f.o ?? []).filter(([v, , off]) => !off || set.has(v)).map(([v, l]) => (
             <label key={v} className="check"><input type="checkbox" checked={set.has(v)} onChange={(e) => { const n = new Set(set); if (e.target.checked) n.add(v); else n.delete(v); onChange([...n]); }} /> {l}</label>
           ))}
         </div>
@@ -159,5 +160,5 @@ export function ConfirmButton({ label, confirm, onClick, className = "lnk red" }
   return <button type="button" className={className} onClick={(e) => { e.stopPropagation(); if (window.confirm(confirm)) onClick(); }}>{label}</button>;
 }
 
-export const opts = <T extends { id: string; name: string },>(list: T[] | undefined): Opt[] => (list ?? []).map((x) => [x.id, x.name]);
+export const opts = <T extends { id: string; name: string; archived?: boolean },>(list: T[] | undefined): Opt[] => (list ?? []).map((x) => [x.id, x.archived ? x.name + " (archived)" : x.name, x.archived]);
 export const kv = (...values: string[]): Opt[] => values.map((v) => [v, v.replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase())]);

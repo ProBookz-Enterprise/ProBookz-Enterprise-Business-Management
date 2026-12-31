@@ -26,6 +26,9 @@ builder.Services.AddScoped<NumberService>();
 builder.Services.AddScoped<LedgerLoader>();
 builder.Services.AddScoped<InvoiceService>();
 builder.Services.AddScoped<MoneyService>();
+builder.Services.AddScoped<SettingsService>();
+builder.Services.AddScoped<RuleService>();
+builder.Services.AddScoped<OpeningService>();
 builder.Services.AddSingleton<TokenService>();
 
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(o =>
@@ -83,6 +86,8 @@ var t = api.MapGroup("").RequireAuthorization().AddEndpointFilter<ActiveTenantFi
 t.MapTeamEndpoints();
 t.MapSettingsEndpoints();
 t.MapListEndpoints();
+t.MapRuleEndpoints();
+t.MapOpeningEndpoints();
 t.MapSalesEndpoints();
 t.MapMoneyEndpoints();
 t.MapReportEndpoints();

@@ -30,6 +30,16 @@ public class Record : TenantEntity, ISoftDelete
     public DateOnly? CompletedOn { get; set; }
     public DateOnly? DueDate { get; set; }
     public DateOnly? ExpiryDate { get; set; }
+    /// <summary>The agent's settlement when it was changed later (deducted | deferred). Null = the agent's present setting. Keeps old balances as they were.</summary>
+    public string? AgentSettlement { get; set; }
+    /// <summary>The service of the list that the amount and name lead to (RuleService). Null when automatic rules are off.</summary>
+    public Guid? ServiceItemId { get; set; }
+    /// <summary>JSON: the rules and values used when the entry was saved, and who changed them with which reason. Never worked out again.</summary>
+    public string RuleSnapshot { get; set; } = "";
+    /// <summary>The employee of the customer's company this work is for.</summary>
+    public Guid? BeneficiaryId { get; set; }
+    /// <summary>The customer's PRO for this work.</summary>
+    public Guid? RepresentativeId { get; set; }
     public DateTimeOffset? DeletedAt { get; set; }
 }
 
@@ -55,6 +65,8 @@ public class Invoice : TenantEntity, ISoftDelete
     public decimal DiscountTotal { get; set; }
     public decimal Vat { get; set; }
     public decimal Total { get; set; }
+    /// <summary>Settings version at issue: an old document keeps the business name and wording it was issued with.</summary>
+    public int SettingsVersion { get; set; }
     public DateTimeOffset? VoidedAt { get; set; }
     public DateTimeOffset? DeletedAt { get; set; }
     public List<InvoiceLine> Lines { get; set; } = [];

@@ -109,6 +109,15 @@ namespace ProBookz.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<string>("ArchiveReason")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("archive_reason");
+
+                    b.Property<DateTimeOffset?>("ArchivedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("archived_at");
+
                     b.Property<string>("CommissionSettlement")
                         .IsRequired()
                         .HasColumnType("text")
@@ -432,6 +441,15 @@ namespace ProBookz.Infrastructure.Migrations
                         .HasColumnType("numeric(14,2)")
                         .HasColumnName("alert_percent");
 
+                    b.Property<string>("ArchiveReason")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("archive_reason");
+
+                    b.Property<DateTimeOffset?>("ArchivedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("archived_at");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -657,6 +675,15 @@ namespace ProBookz.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<string>("ArchiveReason")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("archive_reason");
+
+                    b.Property<DateTimeOffset?>("ArchivedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("archived_at");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -694,6 +721,15 @@ namespace ProBookz.Infrastructure.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("id");
+
+                    b.Property<string>("ArchiveReason")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("archive_reason");
+
+                    b.Property<DateTimeOffset?>("ArchivedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("archived_at");
 
                     b.Property<Guid>("CompanyId")
                         .HasColumnType("uuid")
@@ -743,6 +779,15 @@ namespace ProBookz.Infrastructure.Migrations
                         .HasColumnType("text")
                         .HasColumnName("address");
 
+                    b.Property<string>("ArchiveReason")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("archive_reason");
+
+                    b.Property<DateTimeOffset?>("ArchivedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("archived_at");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -761,6 +806,10 @@ namespace ProBookz.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("email");
+
+                    b.Property<Guid?>("GroupId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("group_id");
 
                     b.Property<string>("HoldReason")
                         .IsRequired()
@@ -811,6 +860,40 @@ namespace ProBookz.Infrastructure.Migrations
                         .HasDatabaseName("ix_customers_tenant_id");
 
                     b.ToTable("customers", (string)null);
+                });
+
+            modelBuilder.Entity("ProBookz.Domain.Entities.CustomerGroup", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("name");
+
+                    b.Property<string>("Note")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("note");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_customer_groups");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("ix_customer_groups_tenant_id");
+
+                    b.ToTable("customer_groups", (string)null);
                 });
 
             modelBuilder.Entity("ProBookz.Domain.Entities.Department", b =>
@@ -1391,6 +1474,10 @@ namespace ProBookz.Infrastructure.Migrations
                         .HasColumnType("numeric(14,2)")
                         .HasColumnName("service_subtotal");
 
+                    b.Property<int>("SettingsVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("settings_version");
+
                     b.Property<Guid?>("StaffId")
                         .HasColumnType("uuid")
                         .HasColumnName("staff_id");
@@ -1779,12 +1866,101 @@ namespace ProBookz.Infrastructure.Migrations
                     b.ToTable("office_documents", (string)null);
                 });
 
+            modelBuilder.Entity("ProBookz.Domain.Entities.OpeningBatch", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int>("Accounts")
+                        .HasColumnType("integer")
+                        .HasColumnName("accounts");
+
+                    b.Property<decimal>("Capital")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("capital");
+
+                    b.Property<decimal>("Cash")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("cash");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Hash")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("hash");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("kind");
+
+                    b.Property<DateOnly>("OpeningDate")
+                        .HasColumnType("date")
+                        .HasColumnName("opening_date");
+
+                    b.Property<decimal>("OwesUs")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("owes_us");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("reason");
+
+                    b.Property<Guid?>("SavedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("saved_by");
+
+                    b.Property<string>("SavedByName")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("saved_by_name");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<decimal>("WeOwe")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("we_owe");
+
+                    b.HasKey("Id")
+                        .HasName("pk_opening_batches");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("ix_opening_batches_tenant_id");
+
+                    b.HasIndex("TenantId", "Hash")
+                        .IsUnique()
+                        .HasDatabaseName("ix_opening_batches_tenant_id_hash");
+
+                    b.ToTable("opening_batches", (string)null);
+                });
+
             modelBuilder.Entity("ProBookz.Domain.Entities.Owner", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("id");
+
+                    b.Property<string>("ArchiveReason")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("archive_reason");
+
+                    b.Property<DateTimeOffset?>("ArchivedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("archived_at");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
@@ -2267,6 +2443,10 @@ namespace ProBookz.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("agent_id");
 
+                    b.Property<string>("AgentSettlement")
+                        .HasColumnType("text")
+                        .HasColumnName("agent_settlement");
+
                     b.Property<decimal>("Amount")
                         .HasPrecision(14, 2)
                         .HasColumnType("numeric(14,2)")
@@ -2281,6 +2461,10 @@ namespace ProBookz.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("application_no");
+
+                    b.Property<Guid?>("BeneficiaryId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("beneficiary_id");
 
                     b.Property<Guid?>("CashBookId")
                         .HasColumnType("uuid")
@@ -2337,10 +2521,23 @@ namespace ProBookz.Infrastructure.Migrations
                         .HasColumnType("text")
                         .HasColumnName("reject_reason");
 
+                    b.Property<Guid?>("RepresentativeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("representative_id");
+
+                    b.Property<string>("RuleSnapshot")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("rule_snapshot");
+
                     b.Property<decimal>("ServiceCharge")
                         .HasPrecision(14, 2)
                         .HasColumnType("numeric(14,2)")
                         .HasColumnName("service_charge");
+
+                    b.Property<Guid?>("ServiceItemId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("service_item_id");
 
                     b.Property<Guid?>("StaffId")
                         .HasColumnType("uuid")
@@ -2436,6 +2633,10 @@ namespace ProBookz.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("referrer_type");
+
+                    b.Property<Guid?>("RepresentativeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("representative_id");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
@@ -2680,6 +2881,306 @@ namespace ProBookz.Infrastructure.Migrations
                         .HasDatabaseName("ix_rents_tenant_id");
 
                     b.ToTable("rents", (string)null);
+                });
+
+            modelBuilder.Entity("ProBookz.Domain.Entities.Representative", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("ArchiveReason")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("archive_reason");
+
+                    b.Property<DateTimeOffset?>("ArchivedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("archived_at");
+
+                    b.PrimitiveCollection<List<Guid>>("CompanyIds")
+                        .IsRequired()
+                        .HasColumnType("uuid[]")
+                        .HasColumnName("company_ids");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.PrimitiveCollection<List<Guid>>("CustomerIds")
+                        .IsRequired()
+                        .HasColumnType("uuid[]")
+                        .HasColumnName("customer_ids");
+
+                    b.Property<string>("Email")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("email");
+
+                    b.Property<bool>("IsPro")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_pro");
+
+                    b.Property<bool>("IsReferrer")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_referrer");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("name");
+
+                    b.Property<string>("Note")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("note");
+
+                    b.Property<string>("Phone")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("phone");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_representatives");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("ix_representatives_tenant_id");
+
+                    b.ToTable("representatives", (string)null);
+                });
+
+            modelBuilder.Entity("ProBookz.Domain.Entities.ServiceItem", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.PrimitiveCollection<List<string>>("Aliases")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("aliases");
+
+                    b.Property<string>("ArchiveReason")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("archive_reason");
+
+                    b.Property<DateTimeOffset?>("ArchivedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("archived_at");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("category");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("name");
+
+                    b.Property<string>("Note")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("note");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_service_items");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("ix_service_items_tenant_id");
+
+                    b.ToTable("service_items", (string)null);
+                });
+
+            modelBuilder.Entity("ProBookz.Domain.Entities.ServiceRule", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal?>("AgentFee")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("agent_fee");
+
+                    b.Property<Guid?>("AgentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("agent_id");
+
+                    b.Property<decimal?>("Commission")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("commission");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CustomerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_id");
+
+                    b.Property<DateTimeOffset?>("DecidedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("decided_at");
+
+                    b.Property<Guid?>("DecidedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("decided_by");
+
+                    b.Property<decimal?>("Discount")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("discount");
+
+                    b.Property<DateOnly>("EffectiveFrom")
+                        .HasColumnType("date")
+                        .HasColumnName("effective_from");
+
+                    b.Property<decimal?>("FromAmount")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("from_amount");
+
+                    b.Property<Guid?>("GroupId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("group_id");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("Note")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("note");
+
+                    b.Property<decimal?>("ServiceCharge")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("service_charge");
+
+                    b.Property<Guid>("ServiceItemId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("service_item_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("status");
+
+                    b.Property<Guid?>("TargetServiceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("target_service_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_service_rules");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("ix_service_rules_tenant_id");
+
+                    b.HasIndex("TenantId", "Kind", "ServiceItemId", "AgentId", "CustomerId", "GroupId", "FromAmount", "EffectiveFrom")
+                        .IsUnique()
+                        .HasDatabaseName("ix_service_rules_one_approved")
+                        .HasFilter("status = 'approved'");
+
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("TenantId", "Kind", "ServiceItemId", "AgentId", "CustomerId", "GroupId", "FromAmount", "EffectiveFrom"), false);
+
+                    b.ToTable("service_rules", (string)null);
+                });
+
+            modelBuilder.Entity("ProBookz.Domain.Entities.SettingsRevision", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("AppliedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("applied_at");
+
+                    b.Property<string>("Changes")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("changes");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset?>("DecidedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("decided_at");
+
+                    b.Property<Guid?>("DecidedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("decided_by");
+
+                    b.Property<string>("DecisionNote")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("decision_note");
+
+                    b.Property<DateOnly>("EffectiveFrom")
+                        .HasColumnType("date")
+                        .HasColumnName("effective_from");
+
+                    b.Property<Guid?>("ProposedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("proposed_by");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("reason");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id")
+                        .HasName("pk_settings_revisions");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("ix_settings_revisions_tenant_id");
+
+                    b.HasIndex("TenantId", "Version")
+                        .IsUnique()
+                        .HasDatabaseName("ix_settings_revisions_tenant_id_version")
+                        .HasFilter("version > 0");
+
+                    b.ToTable("settings_revisions", (string)null);
                 });
 
             modelBuilder.Entity("ProBookz.Domain.Entities.Staff", b =>
@@ -3022,6 +3523,10 @@ namespace ProBookz.Infrastructure.Migrations
                         .HasColumnType("text")
                         .HasColumnName("name");
 
+                    b.Property<DateOnly?>("NextSettingsOn")
+                        .HasColumnType("date")
+                        .HasColumnName("next_settings_on");
+
                     b.Property<DateOnly?>("PaidUntil")
                         .HasColumnType("date")
                         .HasColumnName("paid_until");
@@ -3061,6 +3566,10 @@ namespace ProBookz.Infrastructure.Migrations
                     b.Property<bool>("Approvals")
                         .HasColumnType("boolean")
                         .HasColumnName("approvals");
+
+                    b.Property<bool>("AutoRules")
+                        .HasColumnType("boolean")
+                        .HasColumnName("auto_rules");
 
                     b.Property<string>("BankAccount")
                         .IsRequired()
@@ -3196,6 +3705,10 @@ namespace ProBookz.Infrastructure.Migrations
                         .HasColumnType("text")
                         .HasColumnName("mobile");
 
+                    b.Property<DateOnly?>("OpeningDate")
+                        .HasColumnType("date")
+                        .HasColumnName("opening_date");
+
                     b.Property<string>("Phone")
                         .IsRequired()
                         .HasColumnType("text")
@@ -3253,6 +3766,10 @@ namespace ProBookz.Infrastructure.Migrations
                         .HasPrecision(14, 2)
                         .HasColumnType("numeric(14,2)")
                         .HasColumnName("vat_rate");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
 
                     b.Property<string>("Whatsapp")
                         .IsRequired()
@@ -3456,6 +3973,62 @@ namespace ProBookz.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_invoice_lines_invoices_invoice_id");
+                });
+
+            modelBuilder.Entity("ProBookz.Domain.Entities.OpeningBatch", b =>
+                {
+                    b.OwnsMany("ProBookz.Domain.Entities.OpeningRow", "Rows", b1 =>
+                        {
+                            b1.Property<Guid>("OpeningBatchId");
+
+                            b1.Property<int>("__synthesizedOrdinal")
+                                .ValueGeneratedOnAdd();
+
+                            b1.Property<Guid>("AccountId");
+
+                            b1.Property<bool>("Added");
+
+                            b1.Property<decimal>("Balance")
+                                .HasPrecision(14, 2);
+
+                            b1.Property<decimal?>("Limit")
+                                .HasPrecision(14, 2);
+
+                            b1.Property<string>("Name")
+                                .IsRequired();
+
+                            b1.Property<decimal>("OldBalance")
+                                .HasPrecision(14, 2);
+
+                            b1.Property<decimal>("OldOwesUs")
+                                .HasPrecision(14, 2);
+
+                            b1.Property<decimal>("OldWeOwe")
+                                .HasPrecision(14, 2);
+
+                            b1.Property<decimal>("OwesUs")
+                                .HasPrecision(14, 2);
+
+                            b1.Property<string>("Type")
+                                .IsRequired();
+
+                            b1.Property<decimal>("WeOwe")
+                                .HasPrecision(14, 2);
+
+                            b1.HasKey("OpeningBatchId", "__synthesizedOrdinal");
+
+                            b1.ToTable("opening_batches");
+
+                            b1
+                                .ToJson("rows")
+                                .HasColumnType("jsonb");
+
+                            b1.WithOwner()
+                                .HasForeignKey("OpeningBatchId")
+                                .HasConstraintName("fk_opening_batches_opening_batches_opening_batch_id");
+                        });
+
+                    b.Navigation("Rows");
                 });
 
             modelBuilder.Entity("ProBookz.Domain.Entities.Package", b =>

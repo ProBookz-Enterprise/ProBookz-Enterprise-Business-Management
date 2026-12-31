@@ -117,6 +117,52 @@ public class AccessTests(AppFixture app)
     }
 
     [DbFact]
+    public async Task Expired_access_is_refused()
+    {
+        var c = await app.Business();
+        // access token: the same one that works, made again with a time that has passed (2 minutes, more than the 1 minute allowed for clocks)
+        var cfg = app.Services.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>();
+        string Token(int minutes) => new Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenHandler().CreateToken(new Microsoft.IdentityModel.Tokens.SecurityTokenDescriptor
+        {
+            Issuer = cfg["Jwt:Issuer"], Audience = cfg["Jwt:Audience"], NotBefore = DateTime.UtcNow.AddMinutes(-30), IssuedAt = DateTime.UtcNow.AddMinutes(-30), Expires = DateTime.UtcNow.AddMinutes(minutes),
+            Claims = new Dictionary<string, object> { ["sub"] = c.UserId.ToString(), ["sv"] = "0", ["tid"] = c.TenantId.ToString() },
+            SigningCredentials = new(new Microsoft.IdentityModel.Tokens.SymmetricSecurityKey(System.Text.Encoding.UTF8.GetBytes(cfg["Jwt:Key"]!)), "HS256"),
+        });
+        var good = c.Token;
+        c.UseToken(Token(5));
+        Assert.Equal(200, await c.Status("GET", "/customers"));
+        c.UseToken(Token(-2));
+        Assert.Equal(401, await c.Status("GET", "/customers"));
+        Assert.Equal(401, await c.Status("POST", "/customers", new { name = "too late" }));
+        c.UseToken(good);
+
+        // the refresh cookie
+        await AppFixture.Sql(app.AdminDb, $"UPDATE refresh_tokens SET expires_at = now() - interval '1 second' WHERE user_id = '{c.UserId}'");
+        Assert.Equal(401, await c.Status("POST", "/auth/refresh", new { tenantId = c.TenantId }));
+
+        // an invitation
+        var link = (await c.Ok("POST", "/team/invitations", new { email = AppFixture.NewEmail(), role = "staff" })).GetProperty("link").GetString()!;
+        var secret = link[(link.LastIndexOf('/') + 1)..];
+        Assert.Equal(200, await app.Anonymous().Status("GET", "/auth/invite/" + secret));
+        await AppFixture.Sql(app.AdminDb, $"UPDATE invitations SET expires_at = now() - interval '1 second' WHERE tenant_id = '{c.TenantId}'");
+        Assert.Equal(404, await app.Anonymous().Status("GET", "/auth/invite/" + secret));
+        Assert.Equal(400, await app.Anonymous().Status("POST", "/auth/accept-invite", new { token = secret, name = "Late person", password = Client.Password }));
+
+        // a password reset link
+        var reset = ProBookz.Api.Auth.TokenService.NewSecret();
+        await AppFixture.Sql(app.AdminDb, $"INSERT INTO password_resets (id, created_at, user_id, token_hash, expires_at, created_by) VALUES (gen_random_uuid(), now(), '{c.UserId}', '{ProBookz.Api.Auth.TokenService.Hash(reset)}', now() + interval '1 hour', '{c.UserId}')");
+        Assert.Equal(200, await app.Anonymous().Status("GET", "/auth/reset/" + reset));
+        await AppFixture.Sql(app.AdminDb, $"UPDATE password_resets SET expires_at = now() - interval '1 second' WHERE user_id = '{c.UserId}'");
+        Assert.Equal(404, await app.Anonymous().Status("GET", "/auth/reset/" + reset));
+        Assert.Equal(400, await app.Anonymous().Status("POST", "/auth/reset", new { token = reset, password = Client.Password + "3" }));
+
+        // a subscription that ended: reading works, writing does not
+        await AppFixture.Sql(app.AdminDb, $"UPDATE tenants SET status = 'trial', trial_ends_on = current_date - 2 WHERE id = '{c.TenantId}'");
+        Assert.Equal(200, await c.Status("GET", "/customers"));
+        Assert.Equal(402, await c.Status("POST", "/customers", new { name = "too late" }));
+    }
+
+    [DbFact]
     public async Task Refresh_keeps_the_business_of_the_tab_and_never_picks_another_one()
     {
         var a = await app.Business("Business A");
@@ -149,7 +195,7 @@ public class AccessTests(AppFixture app)
             ["/owners"] = new { name = "A partner", share = 10 }, ["/packages"] = new { name = "A package", steps = new[] { new { description = "x", govFee = 1, serviceCharge = 1 } } }, ["/enquiries"] = new { name = "A enquiry", date = Today, phone = "0500000000", service = "x" },
             ["/company-employees"] = new { name = "A employee", companyId = company }, ["/entity-documents"] = new { ownerType = "company", ownerId = company, type = "Licence", expiryDate = Today },
             ["/tracked-documents"] = new { ownerName = "A person", docType = "Passport", holderType = "Office", holderName = "x" }, ["/hub-services"] = new { title = "A service" }, ["/hub-contacts"] = new { name = "A contact" },
-            ["/reminders"] = new { title = "A reminder", date = Today },
+            ["/reminders"] = new { title = "A reminder", date = Today }, ["/customer-groups"] = new { name = "A group" }, ["/representatives"] = new { name = "A pro", isPro = true }, ["/services"] = new { name = "A listed service" },
         };
         var rows = new List<(string Path, Guid Id)> { ("/customers", customer), ("/companies", company), ("/office-documents", office) };
         foreach (var (path, body) in bodies) rows.Add((path, await a.Create(path, body)));
@@ -273,6 +319,7 @@ public class AccessTests(AppFixture app)
             ("/payments", office), ("/expenses", office), ("/reports/customers", office), ("/reports/receivables", office), ("/reports/agents", office), ("/reports/staff", office),
             ("/cards", office), ("/loans", office), ("/office-documents", office), ("/rents", office), ("/bills", office), ("/cheques-in", office), ("/cheques-out", office), ("/office/overview", office),
             ("/adjustments", finance), ("/reconciliations", finance), ("/bank-lines?cashBookId=" + (await owner.Ok("GET", "/cash-books"))[0].GetProperty("id").GetGuid(), finance), ("/referral-groups", finance), ("/reports/profit-loss", finance), ("/reports/commission", finance),
+            ("/customer-groups", office), ("/representatives", office), ("/services", office), ("/service-rules", finance), ("/service-rules/names", finance), ("/service-rules/resolve?service=x", all), ("/settings/revisions", managers), ("/opening", approvers),
             ("/vat", finance), ("/payroll", finance), ("/team", managers), ("/owners", approvers), ("/reports/partners", approvers), ("/team/audit", approvers), ("/data/export", approvers),
         ];
         var wrong = new List<string>();

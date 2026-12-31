@@ -1,18 +1,22 @@
 namespace ProBookz.Domain.Entities;
 
-public class Company : TenantEntity
+public class Company : TenantEntity, IArchivable
 {
     public string Name { get; set; } = "";
     public Guid? CustomerId { get; set; }
     public string Note { get; set; } = "";
+    public DateTimeOffset? ArchivedAt { get; set; }
+    public string ArchiveReason { get; set; } = "";
 }
 
-public class CompanyEmployee : TenantEntity
+public class CompanyEmployee : TenantEntity, IArchivable
 {
     public string Name { get; set; } = "";
     public Guid CompanyId { get; set; }
     public string Phone { get; set; } = "";
     public string Nationality { get; set; } = "";
+    public DateTimeOffset? ArchivedAt { get; set; }
+    public string ArchiveReason { get; set; } = "";
 }
 
 /// <summary>A document of a customer company or one of its employees (trade licence, visa, EID…).</summary>

@@ -44,6 +44,8 @@ public sealed class ActiveTenantFilter(RequestSession t, IConfiguration cfg) : I
     {
         if (t.Tenant is not { } tenant)
             return Results.Json(new { error = "You don't have access to this business. Choose another one or ask its owner.", code = "no_business" }, statusCode: 403);
+        // an approved settings change that starts today (or started while nobody was working)
+        if (tenant.NextSettingsOn <= Db.Today()) await Features.SettingsService.ApplyDueAsync(ctx.HttpContext.RequestServices.GetRequiredService<AppDbContext>());
         if (HttpMethods.IsGet(ctx.HttpContext.Request.Method)) return await next(ctx);
         var why = WhyReadOnly(tenant, cfg);
         return why == null ? await next(ctx) : Results.Json(new { error = why, code = "read_only" }, statusCode: 402);

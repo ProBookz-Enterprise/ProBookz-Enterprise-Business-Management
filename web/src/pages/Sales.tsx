@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { api, download, qs } from "../api";
-import { FINANCE, MANAGERS, act, fmtDate, go, invalidateLookups, lossText, money, nameIn, num, r2, setQuery, todayStr, toastErr, toastOk, useApi, useAuth, useLookups, useRoute, waLink, type Settings } from "../lib";
+import { t } from "../i18n";
+import { FINANCE, MANAGERS, act, fmtDate, go, invalidateLookups, live, lossText, money, nameIn, num, r2, serviceNames, setQuery, todayStr, toastErr, toastOk, useApi, useAuth, useLookups, useRoute, waLink, type Lookups, type Settings } from "../lib";
 import { Badge, Card, ConfirmButton, D, ErrorBox, Loading, Money, Page, RangeFilter, Table, Tabs, sum, useRange } from "../ui";
 import { OFFICE } from "../nav";
+import { RuleNote, useRuleAnswer, type RuleAnswer } from "./Rules";
 
 // ---------------- types ----------------
 export interface RecordRow {
@@ -10,7 +12,7 @@ export interface RecordRow {
   amount: number; cashBookId: string | null; agentId: string | null; cusDiscount: number; serviceCharge: number; vatAmount: number;
   agentCommission: number; agentFee: number; status: string; rejectReason: string; invoiceId: string | null; workStatus: string | null;
   completedOn: string | null; dueDate: string | null; expiryDate: string | null; custTotal: number; profit: number | null; recognizedProfit: number | null;
-  customerCard: boolean; agentCard: boolean;
+  customerCard: boolean; agentCard: boolean; ruleSnapshot: string | null; beneficiaryId: string | null; representativeId: string | null;
 }
 interface Line { id?: string; description: string; applicationNo: string; qty: number; govFee: number; serviceFee: number; discount: number; vat?: number; expiryDate: string | null; dueDate: string | null }
 interface Invoice {
@@ -123,7 +125,7 @@ export function InvoiceForm({ id, kind: kindProp }: { id?: string; kind: string 
   };
 
   if (!lk || (id && !existing.data)) return <Page title="Invoice">{existing.error ? <ErrorBox error={existing.error} /> : <Loading />}</Page>;
-  const debitBooks = lk.cashBooks.filter((c) => c.type === "debit" && !c.isCustomerCard && !c.isServiceAgentCard);
+  const debitBooks = lk.cashBooks.filter((c) => !c.archived && c.type === "debit" && !c.isCustomerCard && !c.isServiceAgentCard);
   return (
     <Page title={id ? `Edit ${existing.data?.invoice.no}` : kind === "quotation" ? "New quotation" : "New invoice"}>
       <form onSubmit={submit}>
@@ -133,7 +135,7 @@ export function InvoiceForm({ id, kind: kindProp }: { id?: string; kind: string 
             <label>Customer
               <select value={head.customerId} onChange={(e) => setHead({ ...head, customerId: e.target.value })}>
                 <option value="">Walk-in customer</option>
-                {lk.customers.map((c) => <option key={c.id} value={c.id}>{c.name}{c.onHold ? " (on hold)" : ""}</option>)}
+                {live(lk.customers, head.customerId).map((c) => <option key={c.id} value={c.id}>{c.name}{c.onHold ? " (on hold)" : ""}</option>)}
               </select>
             </label>
             {!head.customerId && <label>Walk-in name<input value={head.walkIn} onChange={(e) => setHead({ ...head, walkIn: e.target.value })} /></label>}
@@ -169,7 +171,7 @@ export function InvoiceForm({ id, kind: kindProp }: { id?: string; kind: string 
                 ))}
               </tbody>
             </table>
-            <datalist id="services">{lk.settings.serviceTypes.map((s) => <option key={s} value={s} />)}</datalist>
+            <datalist id="services">{serviceNames(lk).map((s) => <option key={s} value={s} />)}</datalist>
           </div>
           <button type="button" className="btn2 sm" onClick={() => setLines([...lines, blankLine()])}>+ Add line</button>
           <table className="totals">
@@ -213,7 +215,7 @@ export function InvoiceView({ id }: { id: string }) {
   const quote = inv.kind === "quotation";
   const voided = inv.status === "void";
   const custCardGov = data.records.filter((r) => r.customerCard).reduce((a, r) => a + r.amount, 0);
-  const debitBooks = lk.cashBooks.filter((c) => c.type === "debit" && !c.isCustomerCard && !c.isServiceAgentCard);
+  const debitBooks = lk.cashBooks.filter((c) => !c.archived && c.type === "debit" && !c.isCustomerCard && !c.isServiceAgentCard);
 
   return (
     <Page title={`${quote ? "Quotation" : "Invoice"} ${inv.no}`} actions={<>
@@ -314,6 +316,14 @@ export function InvoiceView({ id }: { id: string }) {
   );
 }
 
+// ---------------- automatic rules in the entry forms ----------------
+const ruled = (a: RuleAnswer) => ({ agentCommission: a.commission ?? 0, agentFee: a.agentFee ?? 0, cusDiscount: a.discount ?? 0 });
+/** An invoice line keeps the discount of its invoice, so only the agent's side counts there. */
+const differs = (a: RuleAnswer, v: { agentCommission: number; agentFee: number; cusDiscount?: number }) => {
+  const x = ruled(a);
+  return r2(v.agentCommission) !== x.agentCommission || r2(v.agentFee) !== x.agentFee || (v.cusDiscount !== undefined && r2(v.cusDiscount) !== x.cusDiscount);
+};
+
 // ---------------- quick entry ----------------
 export function QuickEntry() {
   const { can } = useAuth();
@@ -321,10 +331,14 @@ export function QuickEntry() {
   const init = () => ({
     date: todayStr(), customerId: "", newCustomer: "", staffId: "", application: "", applicationNo: "", amount: 0, serviceCharge: lk?.settings.defaultServiceCharge ?? 0,
     cusDiscount: 0, dueDate: "", expiryDate: "", vatApplicable: true, vatInclusive: lk?.settings.vatInclusive ?? false, byAgent: false, agentId: "", cashBookId: "",
-    agentCommission: lk?.settings.defaultAgentCommission ?? 0, agentFee: lk?.settings.defaultAgentFee ?? 0, completeNow: true, paid: 0, paidInto: "",
+    agentCommission: lk?.settings.defaultAgentCommission ?? 0, agentFee: lk?.settings.defaultAgentFee ?? 0, completeNow: true, paid: 0, paidInto: "", overrideReason: "",
   });
   const [v, setV] = useState(init);
   const [busy, setBusy] = useState(false);
+  const auto = !!lk?.settings.autoRules;
+  const pkg = lk?.packages.find((p) => p.name.toLowerCase() === v.application.trim().toLowerCase());
+  const answer = useRuleAnswer(auto && !pkg, { service: v.application, amount: v.amount, date: v.date, agentId: v.byAgent ? v.agentId || null : null, customerId: v.customerId || null });
+  useEffect(() => { if (answer && !answer.problem) setV((o) => ({ ...o, ...ruled(answer), serviceCharge: answer.serviceCharge ?? o.serviceCharge })); }, [answer]);
   useEffect(() => { if (lk) setV(init()); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [!!lk]);
   if (!lk) return <Page title="Quick entry"><Loading /></Page>;
   const set = (patch: Partial<typeof v>) => setV({ ...v, ...patch });
@@ -337,7 +351,7 @@ export function QuickEntry() {
   const vat = vatOn ? r2((sc - disc) * rate / 100) : 0;
   const total = r2((book?.isCustomerCard ? 0 : v.amount) + sc - disc + vat);
   const profit = r2(v.agentCommission - disc - v.agentFee + sc);
-  const pkg = lk.packages.find((p) => p.name.toLowerCase() === v.application.trim().toLowerCase());
+  const locked = auto && (!can(...MANAGERS) || (!!pkg && !v.overrideReason.trim())); // the server refuses other values too
 
   const loss = pkg ? "" : lossText(sc, disc, v.byAgent ? v.agentCommission : 0, v.byAgent ? v.agentFee : 0);
   const submit = async (e: FormEvent) => {
@@ -363,23 +377,23 @@ export function QuickEntry() {
             <label>Date<input type="date" required value={v.date} onChange={(e) => set({ date: e.target.value })} /></label>
             <label>Customer
               <select value={v.customerId} onChange={(e) => set({ customerId: e.target.value, newCustomer: "" })}>
-                <option value="">Walk-in / new customer</option>{lk.customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                <option value="">Walk-in / new customer</option>{live(lk.customers).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
             </label>
             {!v.customerId && <label>New customer name<input value={v.newCustomer} onChange={(e) => set({ newCustomer: e.target.value })} placeholder="Leave empty for walk-in" /></label>}
             <label>Staff<select value={v.staffId} onChange={(e) => set({ staffId: e.target.value })}><option value="">—</option>{lk.staff.filter((s) => s.status === "active").map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
             <label>Service<input required list="qe-services" value={v.application} onChange={(e) => set({ application: e.target.value })} /></label>
-            <datalist id="qe-services">{[...lk.settings.serviceTypes, ...lk.packages.map((p) => p.name)].map((s) => <option key={s} value={s} />)}</datalist>
+            <datalist id="qe-services">{serviceNames(lk, true).map((s) => <option key={s} value={s} />)}</datalist>
             <label>Application no<input value={v.applicationNo} onChange={(e) => set({ applicationNo: e.target.value })} /></label>
             {!pkg && <>
               <label>Govt fee<input type="number" step="0.01" value={v.amount} onChange={(e) => set({ amount: num(e.target.value) })} /></label>
               <label>Service charge<input type="number" step="0.01" value={v.serviceCharge} onChange={(e) => set({ serviceCharge: num(e.target.value) })} /></label>
-              <label>Discount<input type="number" step="0.01" value={v.cusDiscount} onChange={(e) => set({ cusDiscount: num(e.target.value) })} /></label>
+              <label>Discount<input type="number" step="0.01" disabled={locked} value={v.cusDiscount} onChange={(e) => set({ cusDiscount: num(e.target.value) })} /></label>
             </>}
             {pkg && <div className="wide note">Package <b>{pkg.name}</b>: {pkg.steps.length} lines will be added ({pkg.steps.map((s) => s.description).join(", ")}).</div>}
             <label>Paid from (govt fee)
               <select value={v.cashBookId} onChange={(e) => set({ cashBookId: e.target.value })}>
-                <option value="">—</option>{lk.cashBooks.map((c) => <option key={c.id} value={c.id}>{c.name}{c.isCustomerCard ? " (customer's card)" : c.isServiceAgentCard ? " (agent card)" : ""}</option>)}
+                <option value="">—</option>{live(lk.cashBooks).map((c) => <option key={c.id} value={c.id}>{c.name}{c.isCustomerCard ? " (customer's card)" : c.isServiceAgentCard ? " (agent card)" : ""}</option>)}
               </select>
             </label>
             <label>Due date<input type="date" value={v.dueDate} onChange={(e) => set({ dueDate: e.target.value })} /></label>
@@ -388,11 +402,13 @@ export function QuickEntry() {
             {v.vatApplicable && <label className="check"><input type="checkbox" checked={v.vatInclusive} onChange={(e) => set({ vatInclusive: e.target.checked })} /> Amount includes VAT</label>}
             <label className="check"><input type="checkbox" checked={v.byAgent} onChange={(e) => set({ byAgent: e.target.checked })} /> Done through a service agent</label>
             {v.byAgent && <>
-              <label>Agent<select required value={v.agentId} onChange={(e) => set({ agentId: e.target.value })}><option value="">Choose…</option>{lk.agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
-              <label>Agent commission (to us)<input type="number" step="0.01" value={v.agentCommission} onChange={(e) => set({ agentCommission: num(e.target.value) })} /></label>
-              <label>Agent fee (we pay)<input type="number" step="0.01" value={v.agentFee} onChange={(e) => set({ agentFee: num(e.target.value) })} /></label>
+              <label>Agent<select required value={v.agentId} onChange={(e) => set({ agentId: e.target.value })}><option value="">Choose…</option>{live(lk.agents, v.agentId).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
+              <label>Agent commission (to us)<input type="number" step="0.01" disabled={locked} value={v.agentCommission} onChange={(e) => set({ agentCommission: num(e.target.value) })} /></label>
+              <label>Agent fee (we pay)<input type="number" step="0.01" disabled={locked} value={v.agentFee} onChange={(e) => set({ agentFee: num(e.target.value) })} /></label>
             </>}
             <label className="check"><input type="checkbox" checked={v.completeNow} onChange={(e) => set({ completeNow: e.target.checked })} /> Work is completed</label>
+            <RuleNote answer={answer} differs={!!answer && differs(answer, v)} reason={v.overrideReason} setReason={(overrideReason) => set({ overrideReason })} />
+            {auto && pkg && <div className="wide small muted">{t("rule.package")}{can(...MANAGERS) && <label>{t("rule.packageReason")}<input value={v.overrideReason} onChange={(e) => set({ overrideReason: e.target.value })} /></label>}</div>}
           </div>
         </Card>
         <Card>
@@ -400,7 +416,7 @@ export function QuickEntry() {
             {!pkg && <div><div className="muted small">Customer total</div><div className="stat-value">{money(total)}</div>{book?.isCustomerCard && <div className="small muted">Govt fee paid with customer's card</div>}</div>}
             {!pkg && <div>{can(...FINANCE) && <><div className="muted small">Our profit</div><div className="stat-value">{money(profit)}</div></>}{loss && <div className="small" style={{ color: "var(--red)" }}>⚠ This job {loss}</div>}</div>}
             <label>Paid now<input type="number" step="0.01" min="0" value={v.paid} onChange={(e) => set({ paid: num(e.target.value) })} /></label>
-            {v.paid > 0 && <label>Paid into<select required value={v.paidInto} onChange={(e) => set({ paidInto: e.target.value })}><option value="">Choose…</option>{lk.cashBooks.filter((c) => c.type === "debit" && !c.isCustomerCard && !c.isServiceAgentCard).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>}
+            {v.paid > 0 && <label>Paid into<select required value={v.paidInto} onChange={(e) => set({ paidInto: e.target.value })}><option value="">Choose…</option>{lk.cashBooks.filter((c) => !c.archived && c.type === "debit" && !c.isCustomerCard && !c.isServiceAgentCard).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>}
             <div className="wide row"><button className="btn" disabled={busy}>{busy ? "Saving…" : "Save"}</button>{!pkg && <button type="button" className="lnk" onClick={() => set({ paid: total })}>Paid in full</button>}</div>
           </div>
         </Card>
@@ -411,45 +427,57 @@ export function QuickEntry() {
 
 // ---------------- bulk entry ----------------
 interface BulkRow { date: string; customerId: string; application: string; applicationNo: string; amount: number; cashBookId: string; agentId: string; cusDiscount: number; serviceCharge: number; agentCommission: number; agentFee: number; staffId: string; vat: boolean }
+/** Asks the rules for one row and fills it; shows only what went wrong. */
+function BulkRule({ r, fill }: { r: BulkRow; fill: (p: Partial<BulkRow>) => void }) {
+  const a = useRuleAnswer(true, { service: r.application, amount: r.amount, date: r.date, agentId: r.agentId || null, customerId: r.customerId || null });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (a && !a.problem) fill({ ...ruled(a), serviceCharge: a.serviceCharge ?? r.serviceCharge }); }, [a]);
+  return a?.problem ? <span className="neg small">{a.problem}</span> : a && differs(a, r) ? <Badge text={t("rule.changed")} tone="amber" /> : a ? <span className="small muted">{a.service}</span> : null;
+}
 export function BulkEntry() {
   const lk = useLookups();
+  const { can } = useAuth();
+  const [reason, setReason] = useState("");
   const blank = (date = todayStr()): BulkRow => ({ date, customerId: "", application: "", applicationNo: "", amount: 0, cashBookId: "", agentId: "", cusDiscount: 0, serviceCharge: 0, agentCommission: 0, agentFee: 0, staffId: "", vat: true });
   const [rows, setRows] = useState<BulkRow[]>(() => Array.from({ length: 8 }, () => blank()));
   if (!lk) return <Page title="Bulk entry"><Loading /></Page>;
+  const auto = lk.settings.autoRules, locked = auto && !can(...MANAGERS);
   const set = (i: number, p: Partial<BulkRow>) => setRows((rs) => rs.map((r, j) => (j === i ? { ...r, ...p } : r)));
   const save = async () => {
     const filled = rows.filter((r) => r.application.trim() || r.amount || r.serviceCharge);
     const losers = filled.map((r, i) => { const t = lossText(r.serviceCharge, r.cusDiscount, r.agentCommission, r.agentFee); return t ? `Row ${i + 1} (${r.application || "job"}): ${t}` : ""; }).filter(Boolean);
     if (losers.length && !confirm(`${losers.length} job(s) lose money:\n${losers.slice(0, 8).join("\n")}\n\nSave anyway?`)) return;
-    const body = filled.map((r) => ({ ...r, cashBookId: r.cashBookId || null, agentId: r.agentId || null, staffId: r.staffId || null }));
-    if (await act(() => api.post("/bulk-entry", body), `${filled.length} rows saved.`)) setRows(Array.from({ length: 8 }, () => blank(rows[0].date)));
+    const body = filled.map((r) => ({ ...r, cashBookId: r.cashBookId || null, agentId: r.agentId || null, staffId: r.staffId || null, overrideReason: reason.trim() || null }));
+    if (await act(() => api.post("/bulk-entry", body), `${filled.length} rows saved.`)) { setReason(""); setRows(Array.from({ length: 8 }, () => blank(rows[0].date))); }
   };
-  const numCell = (i: number, k: keyof BulkRow) => <td className="w-num"><input type="number" step="0.01" value={rows[i][k] as number} onChange={(e) => set(i, { [k]: num(e.target.value) } as Partial<BulkRow>)} /></td>;
+  const numCell = (i: number, k: keyof BulkRow) => <td className="w-num"><input type="number" step="0.01" disabled={locked && k !== "amount" && k !== "serviceCharge"} value={rows[i][k] as number} onChange={(e) => set(i, { [k]: num(e.target.value) } as Partial<BulkRow>)} /></td>;
   return (
     <Page title="Bulk entry" actions={<button className="btn" onClick={save}>Save all</button>}>
       <Card>
         <p className="muted small">For many quick services without an invoice (e.g. typing). Empty rows are skipped.</p>
+        {auto && !locked && <label>{t("rule.bulkReason")}<input value={reason} onChange={(e) => setReason(e.target.value)} /></label>}
         <div className="table-wrap">
           <table className="lines">
-            <thead><tr><th>Date</th><th>Customer</th><th>Service</th><th>App. no</th><th>Govt fee</th><th>Paid from</th><th>Agent</th><th>Service ch.</th><th>Discount</th><th>Comm.</th><th>Agent fee</th><th>Staff</th><th>VAT</th></tr></thead>
+            <thead><tr><th>Date</th><th>Customer</th><th>Service</th><th>App. no</th><th>Govt fee</th><th>Paid from</th><th>Agent</th><th>Service ch.</th><th>Discount</th><th>Comm.</th><th>Agent fee</th><th>Staff</th><th>VAT</th>{auto && <th>{t("rule.byRule")}</th>}</tr></thead>
             <tbody>
               {rows.map((r, i) => (
                 <tr key={i}>
                   <td style={{ width: 140 }}><input type="date" value={r.date} onChange={(e) => set(i, { date: e.target.value })} /></td>
-                  <td><select value={r.customerId} onChange={(e) => set(i, { customerId: e.target.value })}><option value="">—</option>{lk.customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></td>
+                  <td><select value={r.customerId} onChange={(e) => set(i, { customerId: e.target.value })}><option value="">—</option>{live(lk.customers, r.customerId).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></td>
                   <td className="w-desc"><input list="bulk-services" value={r.application} onChange={(e) => set(i, { application: e.target.value })} /></td>
                   <td><input value={r.applicationNo} onChange={(e) => set(i, { applicationNo: e.target.value })} /></td>
                   {numCell(i, "amount")}
-                  <td><select value={r.cashBookId} onChange={(e) => set(i, { cashBookId: e.target.value })}><option value="">—</option>{lk.cashBooks.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></td>
-                  <td><select value={r.agentId} onChange={(e) => set(i, { agentId: e.target.value })}><option value="">—</option>{lk.agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></td>
+                  <td><select value={r.cashBookId} onChange={(e) => set(i, { cashBookId: e.target.value })}><option value="">—</option>{live(lk.cashBooks, r.cashBookId).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></td>
+                  <td><select value={r.agentId} onChange={(e) => set(i, { agentId: e.target.value })}><option value="">—</option>{live(lk.agents, r.agentId).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></td>
                   {numCell(i, "serviceCharge")}{numCell(i, "cusDiscount")}{numCell(i, "agentCommission")}{numCell(i, "agentFee")}
-                  <td><select value={r.staffId} onChange={(e) => set(i, { staffId: e.target.value })}><option value="">—</option>{lk.staff.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></td>
+                  <td><select value={r.staffId} onChange={(e) => set(i, { staffId: e.target.value })}><option value="">—</option>{live(lk.staff, r.staffId).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></td>
                   <td><input type="checkbox" checked={r.vat} onChange={(e) => set(i, { vat: e.target.checked })} /></td>
+                  {auto && <td><BulkRule r={r} fill={(p) => set(i, p)} /></td>}
                 </tr>
               ))}
             </tbody>
           </table>
-          <datalist id="bulk-services">{lk.settings.serviceTypes.map((s) => <option key={s} value={s} />)}</datalist>
+          <datalist id="bulk-services">{serviceNames(lk).map((s) => <option key={s} value={s} />)}</datalist>
         </div>
         <button className="btn2 sm" onClick={() => setRows([...rows, ...Array.from({ length: 5 }, () => blank(rows[0]?.date))])}>+ 5 rows</button>
       </Card>
@@ -489,20 +517,31 @@ export function WorkItems() {
 function WorkRow({ r, onSaved }: { r: RecordRow; onSaved: () => void }) {
   const lk = useLookups()!;
   const [v, setV] = useState({ agentId: r.agentId ?? "", cashBookId: r.cashBookId ?? "", agentCommission: r.agentCommission, agentFee: r.agentFee });
-  const save = (action: string) => act(() => api.post(`/work-items/${r.id}`, { ...v, agentId: v.agentId || null, cashBookId: v.cashBookId || null, action }),
+  const [overrideReason, setReason] = useState("");
+  const { can } = useAuth();
+  const auto = lk.settings.autoRules;
+  // a saved entry keeps its values; the rules are asked when another agent is chosen
+  const other = v.agentId !== (r.agentId ?? "");
+  const answer = useRuleAnswer(auto && (other || v.agentCommission !== r.agentCommission || v.agentFee !== r.agentFee), { service: r.application, amount: r.amount, date: r.date, agentId: v.agentId || null, customerId: r.customerId });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (answer && !answer.problem && other) setV((o) => ({ ...o, agentCommission: answer.commission ?? 0, agentFee: answer.agentFee ?? 0 })); }, [answer]);
+  const pick = (agentId: string) => setV(agentId === (r.agentId ?? "") ? { ...v, agentId, agentCommission: r.agentCommission, agentFee: r.agentFee } : { ...v, agentId });
+  const locked = auto && !can(...MANAGERS);
+  const save = (action: string) => act(() => api.post(`/work-items/${r.id}`, { ...v, agentId: v.agentId || null, cashBookId: v.cashBookId || null, overrideReason, action }),
     action === "complete" ? "Marked as done." : action === "reopen" ? "Reopened." : "Saved.").then(onSaved);
   return (
     <div className="row">
-      <select value={v.agentId} onChange={(e) => setV({ ...v, agentId: e.target.value })}><option value="">In-house</option>{lk.agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>
-      <select value={v.cashBookId} onChange={(e) => setV({ ...v, cashBookId: e.target.value })}><option value="">Paid from…</option>{lk.cashBooks.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
+      <select value={v.agentId} onChange={(e) => pick(e.target.value)}><option value="">In-house</option>{live(lk.agents, v.agentId).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>
+      <select value={v.cashBookId} onChange={(e) => setV({ ...v, cashBookId: e.target.value })}><option value="">Paid from…</option>{live(lk.cashBooks, v.cashBookId).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
       {v.agentId && <>
-        <input type="number" step="0.01" title="Agent commission" style={{ width: 90 }} value={v.agentCommission} onChange={(e) => setV({ ...v, agentCommission: num(e.target.value) })} />
-        <input type="number" step="0.01" title="Agent fee" style={{ width: 90 }} value={v.agentFee} onChange={(e) => setV({ ...v, agentFee: num(e.target.value) })} />
+        <input type="number" step="0.01" title="Agent commission" disabled={locked} style={{ width: 90 }} value={v.agentCommission} onChange={(e) => setV({ ...v, agentCommission: num(e.target.value) })} />
+        <input type="number" step="0.01" title="Agent fee" disabled={locked} style={{ width: 90 }} value={v.agentFee} onChange={(e) => setV({ ...v, agentFee: num(e.target.value) })} />
       </>}
       <button className="btn2 sm" onClick={() => save("save")}>Save</button>
       {r.workStatus === "completed"
         ? <><Badge text={`Done ${fmtDate(r.completedOn)}`} tone="green" /><button className="lnk" onClick={() => save("reopen")}>Reopen</button></>
         : <button className="btn sm" onClick={() => save("complete")}>Done</button>}
+      <RuleNote answer={answer} differs={!!answer && differs(answer, { agentCommission: v.agentCommission, agentFee: v.agentFee })} reason={overrideReason} setReason={setReason} />
     </div>
   );
 }
@@ -570,23 +609,53 @@ function RecordEditor({ r, onDone }: { r: RecordRow; onDone: () => void }) {
   const lk = useLookups()!;
   const [v, setV] = useState({ ...r });
   const inv = !!r.invoiceId;
+  const { can, has } = useAuth();
+  const [overrideReason, setReason] = useState("");
+  const auto = lk.settings.autoRules, locked = auto && !can(...MANAGERS);
+  const moved = (["date", "customerId", "agentId", "application", "amount"] as const).some((k) => (v[k] || null) !== (r[k] || null));
+  const typed = v.agentCommission !== r.agentCommission || v.agentFee !== r.agentFee || (!inv && v.cusDiscount !== r.cusDiscount);
+  const answer = useRuleAnswer(auto && (moved || typed), { service: v.application, amount: v.amount, date: v.date, agentId: v.agentId || null, customerId: v.customerId || null });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (answer && !answer.problem && moved) setV((o) => ({ ...o, ...ruled(answer), cusDiscount: inv ? o.cusDiscount : answer.discount ?? 0 })); }, [answer]);
+  const used = r.ruleSnapshot ? JSON.parse(r.ruleSnapshot) as { service: string; notes: string[]; changed: { reason: string } | null } : null;
   const set = (p: Partial<RecordRow>) => setV({ ...v, ...p });
   const n = (k: keyof RecordRow, l: string, locked = false) => <label>{l}<input type="number" step="0.01" disabled={locked} value={v[k] as number} onChange={(e) => set({ [k]: num(e.target.value) } as Partial<RecordRow>)} /></label>;
   return (
     <Card title={`Edit ${r.txnNo} — ${r.application}`}>
       {inv && <p className="note">This row is an invoice line: change the service, amounts or customer on the invoice. Here you can set the agent, cash book, commission and staff.</p>}
-      <form className="form g4" onSubmit={async (e) => { e.preventDefault(); if (await act(() => api.put(`/records/${r.id}`, { ...v, customerId: v.customerId || null, staffId: v.staffId || null, agentId: v.agentId || null, cashBookId: v.cashBookId || null }), "Saved.")) onDone(); }}>
+      <form className="form g4" onSubmit={async (e) => { e.preventDefault(); if (await act(() => api.put(`/records/${r.id}`, { ...v, customerId: v.customerId || null, staffId: v.staffId || null, agentId: v.agentId || null, cashBookId: v.cashBookId || null, overrideReason }), "Saved.")) onDone(); }}>
         <label>Date<input type="date" disabled={inv} value={v.date} onChange={(e) => set({ date: e.target.value })} /></label>
-        <label>Customer<select disabled={inv} value={v.customerId ?? ""} onChange={(e) => set({ customerId: e.target.value })}><option value="">—</option>{lk.customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+        <label>Customer<select disabled={inv} value={v.customerId ?? ""} onChange={(e) => set({ customerId: e.target.value })}><option value="">—</option>{live(lk.customers, v.customerId ?? "").map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
         <label>Service<input disabled={inv} value={v.application} onChange={(e) => set({ application: e.target.value })} /></label>
         <label>Application no<input disabled={inv} value={v.applicationNo} onChange={(e) => set({ applicationNo: e.target.value })} /></label>
-        {n("amount", "Govt fee", inv)}{n("serviceCharge", "Service charge", inv)}{n("cusDiscount", "Discount", inv)}{n("vatAmount", "VAT", inv)}
-        <label>Paid from<select value={v.cashBookId ?? ""} onChange={(e) => set({ cashBookId: e.target.value })}><option value="">—</option>{lk.cashBooks.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
-        <label>Agent<select value={v.agentId ?? ""} onChange={(e) => set({ agentId: e.target.value })}><option value="">—</option>{lk.agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
-        {n("agentCommission", "Agent commission")}{n("agentFee", "Agent fee")}
-        <label>Staff<select value={v.staffId ?? ""} onChange={(e) => set({ staffId: e.target.value })}><option value="">—</option>{lk.staff.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+        {n("amount", "Govt fee", inv)}{n("serviceCharge", "Service charge", inv)}{n("cusDiscount", "Discount", inv || locked)}{n("vatAmount", "VAT", inv)}
+        <label>Paid from<select value={v.cashBookId ?? ""} onChange={(e) => set({ cashBookId: e.target.value })}><option value="">—</option>{live(lk.cashBooks, v.cashBookId ?? "").map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+        <label>Agent<select value={v.agentId ?? ""} onChange={(e) => set({ agentId: e.target.value })}><option value="">—</option>{live(lk.agents, v.agentId ?? "").map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
+        {n("agentCommission", "Agent commission", locked)}{n("agentFee", "Agent fee", locked)}
+        <label>Staff<select value={v.staffId ?? ""} onChange={(e) => set({ staffId: e.target.value })}><option value="">—</option>{live(lk.staff, v.staffId ?? "").map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+        <RuleNote answer={answer} differs={!!answer && differs(answer, { agentCommission: v.agentCommission, agentFee: v.agentFee, cusDiscount: inv ? undefined : v.cusDiscount })} reason={overrideReason} setReason={setReason} />
+        {used && !answer && <p className="wide small muted">{t("rule.savedWith", { service: used.service })} {used.notes?.join(" ")} {used.changed && t("rule.savedOther", { reason: used.changed.reason })}</p>}
         <div className="wide row"><button className="btn">Save</button><button type="button" className="btn2" onClick={onDone}>Cancel</button></div>
       </form>
+      {has("documents") && <People r={r} lk={lk} onDone={onDone} />}
     </Card>
+  );
+}
+
+/** Who the work is for and which PRO brought it. No amounts, so it stays possible after the approval. */
+function People({ r, lk, onDone }: { r: RecordRow; lk: Lookups; onDone: () => void }) {
+  const { data } = useApi<{ id: string; name: string; companyId: string; archivedAt: string | null }[]>("/company-employees");
+  const [v, setV] = useState({ beneficiaryId: r.beneficiaryId ?? "", representativeId: r.representativeId ?? "" });
+  const mine = lk.companies.filter((c) => c.customerId === r.customerId);
+  const open = lk.companies.filter((c) => c.customerId === null);
+  const company = (id: string) => [...mine, ...open].find((c) => c.id === id);
+  const people = (data ?? []).filter((e) => e.id === r.beneficiaryId || (!e.archivedAt && company(e.companyId)));
+  const pros = lk.representatives.filter((p) => p.id === r.representativeId || (!p.archived && p.isPro && r.customerId && (p.customerIds.includes(r.customerId) || mine.some((c) => p.companyIds.includes(c.id)))));
+  return (
+    <form className="form g4" style={{ marginTop: 14 }} onSubmit={async (e) => { e.preventDefault(); if (await act(() => api.put(`/records/${r.id}/people`, { beneficiaryId: v.beneficiaryId || null, representativeId: v.representativeId || null }), t("people.saved"))) onDone(); }}>
+      <label>{t("people.employee")}<select value={v.beneficiaryId} onChange={(e) => setV({ ...v, beneficiaryId: e.target.value })}><option value="">—</option>{people.map((e) => <option key={e.id} value={e.id}>{e.name} · {nameIn(lk.companies, e.companyId)}</option>)}</select></label>
+      <label>{t("people.pro")}<select value={v.representativeId} onChange={(e) => setV({ ...v, representativeId: e.target.value })}><option value="">—</option>{pros.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+      <div><button className="btn2">{t("people.save")}</button></div>
+    </form>
   );
 }

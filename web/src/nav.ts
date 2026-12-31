@@ -64,7 +64,12 @@ const GROUPS: Record<string, Group> = {
   setup: ["nav.setup", [
     { to: "/lists/agents", label: "nav.agentSetup", roles: OFFICE },
     { to: "/lists/cash-books", label: "nav.cashBookSetup", roles: FINANCE },
+    { to: "/lists/representatives", label: "nav.representatives", roles: OFFICE },
+    { to: "/lists/customer-groups", label: "nav.customerGroups", roles: FINANCE },
+    { to: "/lists/services", label: "nav.services", roles: FINANCE },
+    { to: "/rules", label: "nav.rules", roles: FINANCE },
     { to: "/lists/packages", label: "nav.packages", roles: MANAGERS },
+    { to: "/opening", label: "nav.opening", roles: APPROVERS },
     { to: "/lists/owners", label: "nav.partnerSetup", module: "partners", roles: ["owner"] },
     { to: "/lists/referral-groups", label: "nav.commissionGroups", module: "reports", roles: MANAGERS },
     { to: "/settings", label: "nav.settings", roles: MANAGERS },

@@ -175,18 +175,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
 // ---------------- lookups (dropdown lists), cached per business ----------------
 export interface Lookups {
-  customers: { id: string; name: string; phone: string; tier: string; vatApplicable: boolean; onHold: boolean }[];
-  agents: { id: string; name: string; commissionSettlement: string }[];
-  cashBooks: { id: string; name: string; type: string; isCustomerCard: boolean; isServiceAgentCard: boolean }[];
+  customers: { id: string; name: string; phone: string; tier: string; vatApplicable: boolean; onHold: boolean; groupId: string | null; archived: boolean }[];
+  agents: { id: string; name: string; commissionSettlement: string; archived: boolean }[];
+  cashBooks: { id: string; name: string; type: string; isCustomerCard: boolean; isServiceAgentCard: boolean; archived: boolean }[];
   staff: { id: string; name: string; status: string; departmentId: string | null }[];
-  owners: { id: string; name: string }[];
+  owners: { id: string; name: string; archived: boolean }[];
   departments: { id: string; name: string }[];
   packages: { id: string; name: string; note: string; steps: { description: string; govFee: number; serviceCharge: number }[] }[];
-  companies: { id: string; name: string; customerId: string | null }[];
+  companies: { id: string; name: string; customerId: string | null; archived: boolean }[];
+  customerGroups: { id: string; name: string }[];
+  representatives: { id: string; name: string; isPro: boolean; isReferrer: boolean; companyIds: string[]; customerIds: string[]; archived: boolean }[];
+  services: { id: string; name: string; category: string; aliases: string[]; archived: boolean }[];
   settings: Settings;
 }
 export interface Settings {
-  tenantId: string; businessName: string; tradeName: string; address: string; trn: string; mobile: string; phone: string; whatsapp: string; email: string;
+  tenantId: string; version: number; openingDate: string | null; autoRules: boolean; businessName: string; tradeName: string; address: string; trn: string; mobile: string; phone: string; whatsapp: string; email: string;
   bankName: string; bankAccount: string; iban: string; currency: string; vatRate: number; vatInclusive: boolean; vatQuarterEndMonth: number; claimInputVat: boolean;
   invoiceHeader: string; invoiceFooter: string; invoiceTerms: string; quotationTerms: string; statementFooter: string; prefixes: Record<string, string>;
   expiryWarningDays: number; hideUnapproved: boolean; approvals: boolean; defaultServiceCharge: number; defaultAgentCommission: number; defaultAgentFee: number;
@@ -215,4 +218,8 @@ export function useLookups() {
 }
 /** True when the lists could not be loaded; the shell then offers "Try again" instead of an endless "Loading…". */
 export function useLookupsFailed() { useLookups(); return lookupFailed; }
+/** The choices for new work: no archived parties and no staff who left. The value already chosen stays, so an old entry still shows it. */
+export const live = <T extends { id: string; archived?: boolean; status?: string }>(list: T[], keep?: string | null) => list.filter((x) => x.id === keep || (!x.archived && x.status !== "left"));
+/** Names for the service box: the service list, the names from Settings and the packages. */
+export const serviceNames = (lk: Lookups, packages = false) => [...new Set([...lk.services.filter((s) => !s.archived).flatMap((s) => [s.name, ...s.aliases]), ...lk.settings.serviceTypes, ...(packages ? lk.packages.map((p) => p.name) : [])])];
 export const nameIn = (list: { id: string; name: string }[] | undefined, id: string | null | undefined) => list?.find((x) => x.id === id)?.name ?? "";

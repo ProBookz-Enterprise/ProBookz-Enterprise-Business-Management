@@ -13,6 +13,8 @@ import { AgentStatement, Agents, Commission, CustomerStatement, Customers, Expir
 import { Companies, Employees, Office, Tracker } from "./pages/Office";
 import { HrPage, PayrollRunPage } from "./pages/Hr";
 import { ListPage } from "./pages/Lists";
+import { OpeningPage } from "./pages/Opening";
+import { RulesPage } from "./pages/Rules";
 import { Account, Audit, Backup, SettingsPage, SuperAdmin, Team } from "./pages/Admin";
 
 function screen(r: Route): ReactNode {
@@ -54,6 +56,8 @@ function screen(r: Route): ReactNode {
     case "hr": return <HrPage />;
     case "payroll": return b ? <PayrollRunPage id={b} /> : <HrPage />;
     case "lists": return b ? <ListPage key={b + (r.query.get("new") ?? "")} kind={b} /> : null;
+    case "opening": return <OpeningPage />;
+    case "rules": return <RulesPage />;
     case "settings": return <SettingsPage />;
     case "team": return <Team />;
     case "audit": return <Audit />;

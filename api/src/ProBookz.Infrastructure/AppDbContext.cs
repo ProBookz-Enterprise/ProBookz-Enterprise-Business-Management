@@ -62,6 +62,12 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
     public DbSet<CashBook> CashBooks => Set<CashBook>();
     public DbSet<Owner> Owners => Set<Owner>();
     public DbSet<Package> Packages => Set<Package>();
+    public DbSet<CustomerGroup> CustomerGroups => Set<CustomerGroup>();
+    public DbSet<Representative> Representatives => Set<Representative>();
+    public DbSet<ServiceItem> ServiceItems => Set<ServiceItem>();
+    public DbSet<ServiceRule> ServiceRules => Set<ServiceRule>();
+    public DbSet<OpeningBatch> OpeningBatches => Set<OpeningBatch>();
+    public DbSet<SettingsRevision> SettingsRevisions => Set<SettingsRevision>();
     public DbSet<Record> Records => Set<Record>();
     public DbSet<Invoice> Invoices => Set<Invoice>();
     public DbSet<InvoiceLine> InvoiceLines => Set<InvoiceLine>();
@@ -129,6 +135,13 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
         b.Entity<TrackedDocument>().OwnsMany(x => x.Moves, o => o.ToJson());
         b.Entity<StaffReminder>().OwnsMany(x => x.Replies, o => o.ToJson());
         b.Entity<AuditLog>().Property(x => x.Changes).HasColumnType("jsonb");
+        b.Entity<SettingsRevision>().Property(x => x.Changes).HasColumnType("jsonb");
+        b.Entity<SettingsRevision>().HasIndex(x => new { x.TenantId, x.Version }).IsUnique().HasFilter("version > 0");
+        b.Entity<OpeningBatch>().OwnsMany(x => x.Rows, o => o.ToJson());
+        b.Entity<OpeningBatch>().HasIndex(x => new { x.TenantId, x.Hash }).IsUnique();
+        // two approved rules for the same case from the same day would be a conflict
+        b.Entity<ServiceRule>().HasIndex(x => new { x.TenantId, x.Kind, x.ServiceItemId, x.AgentId, x.CustomerId, x.GroupId, x.FromAmount, x.EffectiveFrom })
+            .IsUnique().AreNullsDistinct(false).HasFilter("status = 'approved'").HasDatabaseName("ix_service_rules_one_approved");
 
         b.Entity<Invoice>().HasMany(i => i.Lines).WithOne().HasForeignKey(l => l.InvoiceId).OnDelete(DeleteBehavior.Cascade);
         b.Entity<Payment>().HasMany(p => p.Allocations).WithOne().HasForeignKey(a => a.PaymentId).OnDelete(DeleteBehavior.Cascade);
@@ -168,9 +181,11 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
     [
         typeof(Record), typeof(Invoice), typeof(InvoiceLine), typeof(Payment), typeof(Expense), typeof(Adjustment),
         typeof(PayrollLine), typeof(PayrollRun), typeof(ChequeIn), typeof(ChequeOut), typeof(CashBook), typeof(Customer), typeof(Agent),
+        typeof(Staff), typeof(Owner), typeof(Department), typeof(ReferralGroup), typeof(Company), typeof(CompanyEmployee), typeof(CustomerGroup), typeof(Representative),
+        typeof(ServiceItem), typeof(ServiceRule),
     ];
     // StoredFile is audited by hand in FileEndpoints (logging the bytes would bloat the audit log).
-    // Users, memberships, invitations and plans are audited by hand with AddAudit.
+    // Users, memberships, invitations, plans, settings, packages (with their steps) and opening balance batches are audited by hand with AddAudit.
 
     /// <summary>Adds an audit row for a change that is not a business record (roles, invitations, plan, password links).</summary>
     public void AddAudit(string action, string entityType, Guid entityId, object changes, Guid? userId = null) => AuditLogs.Add(new AuditLog
@@ -188,9 +203,12 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
         foreach (var entry in entries)
         {
             if (entry.State == EntityState.Added && entry.Entity.TenantId == Guid.Empty) entry.Entity.TenantId = TenantId;
-            if (entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted && (entry.Entity.TenantId != TenantId || TenantId == Guid.Empty))
+            if (entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted && (entry.Entity.TenantId != TenantId || TenantId == Guid.Empty
+                || entry.State != EntityState.Added && entry.Property(x => x.TenantId).OriginalValue != TenantId)) // a row can't be moved here from another business
                 throw new InvalidOperationException("Cross-tenant write blocked.");
         }
+        // another agent means that agent's present settlement, not the one kept for the old agent
+        foreach (var r in ChangeTracker.Entries<Record>().Where(e => e.State == EntityState.Modified && e.Property(x => x.AgentId).IsModified)) r.Property(x => x.AgentSettlement).CurrentValue = null;
         if (CheckReferences) await ReferenceGuard.CheckAsync(this, entries, ct);
         foreach (var entry in entries)
         {

@@ -185,7 +185,7 @@ public sealed partial class Ledger
     public (decimal Payable, decimal Receivable) AgentRowEffect(Record r)
     {
         if (!IsAgentCard(r)) return (0, r.AgentCommission - r.AgentFee);
-        var settlement = r.AgentId is { } aid && _agents.TryGetValue(aid, out var a) ? a.CommissionSettlement : "deducted";
+        var settlement = r.AgentSettlement ?? (r.AgentId is { } aid && _agents.TryGetValue(aid, out var a) ? a.CommissionSettlement : "deducted");
         // Agent fee on agent's-card work is owed to the agent too (probookz.net migration 042).
         return settlement == "deferred" ? (r.Amount + r.AgentFee, r.AgentCommission) : (r.Amount - r.AgentCommission + r.AgentFee, 0);
     }

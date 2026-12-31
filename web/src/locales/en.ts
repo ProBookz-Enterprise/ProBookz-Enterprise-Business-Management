@@ -82,6 +82,49 @@ export const en = {
 
   "ui.loading": "Loading…", "ui.empty": "Nothing here yet.", "ui.total": "Total", "ui.from": "From", "ui.to": "To", "ui.choose": "Choose…",
   "ui.save": "Save", "ui.saving": "Saving…", "ui.cancel": "Cancel", "ui.dismiss": "Dismiss",
+
+  "nav.representatives": "PRO & referrers", "nav.customerGroups": "Customer groups", "nav.services": "Service list", "nav.rules": "Service rules", "nav.opening": "Opening balances",
+
+  "open.title": "Opening balances", "open.template": "Download template", "open.import": "Import CSV", "open.date": "Opening date", "open.changeDate": "Change the date", "open.newDate": "New date", "open.dateSaved": "Opening date changed.",
+  "open.help": "Balances on the first day in ProBookz. Fill the tables, press Preview, then save everything together. If one row is wrong, nothing is saved. The date can't be in the future and counts for all accounts.",
+  "open.preview": "Preview", "open.save": "Save all", "open.needPreview": "Preview first. Changing a row needs a new preview.",
+  "open.saved": "{n} accounts saved.", "open.saved_one": "{n} account saved.", "open.already": "These balances were already saved.",
+  "open.badAmount": "“{name}”: an amount is not a number.", "open.badFile": "This file has no “type” and “name” columns. Use the template.", "open.unknownType": "Nothing imported: unknown type “{type}” in {n} rows.", "open.unknownType_one": "Nothing imported: unknown type “{type}” in {n} row.", "open.imported": "{n} rows filled in. Preview them before saving.", "open.imported_one": "{n} row filled in. Preview it before saving.",
+  "open.type.customer": "Customers", "open.type.agent": "Agents", "open.type.cash": "Cash & bank", "open.type.card": "Credit cards", "open.type.loan": "Loans", "open.type.partner": "Partners", "open.type.staff": "Staff", "open.type.company": "Companies",
+  "open.name": "Name", "open.phone": "Phone", "open.owesUs": "Owes us", "open.weOwe": "We owe", "open.balance": "Balance", "open.limit": "Card limit", "open.customer": "Customer (existing)",
+  "open.customer.weOwe": "Advance paid to us", "open.card.weOwe": "Used on the card", "open.loan.weOwe": "Loan left to pay", "open.staff.balance": "Office cash with them", "open.staff.owesUs": "Salary advance", "open.partner.balance": "Capital",
+  "open.state.new": "New", "open.state.set": "Will be set", "open.state.same": "No change", "open.remove": "Remove row {n}",
+  "open.add1": "+ 1 row", "open.add10": "+ 10 rows", "open.clear": "Clear this table", "open.pasteHint": "You can copy cells in Excel and paste them here.",
+  "open.errors": "{n} rows have a problem. Nothing can be saved until they are right.", "open.errors_one": "{n} row has a problem. Nothing can be saved until it is right.", "open.ready": "Ready to save with the date {date}. Compare these totals with your papers first.",
+  "open.kind": "Type", "open.accounts": "Accounts", "open.present": "Saved opening balances", "open.none": "No opening balance is saved yet.", "open.correct": "Correct", "open.corrected": "Corrected. The old value stays in the log.", "open.saveCorrection": "Save correction",
+  "open.correctHelp": "Reports with this account change from the opening date on.", "open.reason": "Reason (at least 10 letters)",
+  "open.log": "Log", "open.noLog": "Nothing was saved yet.", "open.when": "When", "open.who": "Who", "open.what": "What", "open.cash": "Cash & bank", "open.capital": "Capital", "open.show": "Rows", "open.hide": "Hide", "open.before": "Before", "open.after": "After",
+  "open.kind.batch": "Saved", "open.kind.correction": "Correction", "open.kind.date": "Date changed",
+
+  "rule.title": "Service rules", "rule.services": "Service list", "rule.on": "Automatic rules are ON: new entries use the approved rules below.", "rule.off": "Automatic rules are OFF: commission, fee and discount are typed by hand. The rules below are only used in “Try it”.",
+  "rule.tab.agent": "Agent commission", "rule.tab.customer": "Customer prices", "rule.tab.amount": "Amount steps", "rule.tab.try": "Try it", "rule.tab.names": "Names to check",
+  "rule.help.agent": "What we get from the agent and what we pay the agent. A rule for one agent goes before a rule for every agent. An empty amount means “not set”; 0 means zero.",
+  "rule.help.customer": "Service charge and discount. A rule for one customer goes before one for a group, and that one before one for every customer.",
+  "rule.help.amount": "When the service depends on the government fee, for example from 0 it counts as one service and from 3,500 as another. The highest “from” that is not above the fee is used.",
+  "rule.service": "Service", "rule.agent": "Agent", "rule.customer": "Customer", "rule.orGroup": "or group", "rule.group": "Group {name}", "rule.everyAgent": "Every agent", "rule.everyCustomer": "Every customer",
+  "rule.commission": "Commission to us", "rule.fee": "Agent fee", "rule.charge": "Service charge", "rule.discount": "Discount", "rule.from": "From government fee", "rule.countsAs": "Counts as", "rule.start": "First day", "rule.status": "Status", "rule.notSet": "not set",
+  "rule.draft": "Draft", "rule.approved": "Approved", "rule.stopped": "Stopped", "rule.approve": "Approve", "rule.approvedOk": "Approved.", "rule.delete": "Delete", "rule.deleteAsk": "Delete this draft?", "rule.deleted": "Deleted.",
+  "rule.stop": "Stop", "rule.stopAsk": "Stop this rule? New entries don't use it any more. Saved entries stay as they are.", "rule.stoppedOk": "Stopped.", "rule.none": "No rules yet.", "rule.showStopped": "Show stopped rules",
+  "rule.added": "Saved as a draft. The owner or CFO approves it.", "rule.addDraft": "Add draft", "rule.noServices": "The service list is empty.", "rule.addService": "Add a service",
+  "rule.tryHelp": "See what the approved rules give for a job. Nothing is saved.", "rule.govFee": "Government fee", "rule.date": "Date",
+  "rule.namesHelp": "Service names typed in entries that are not in the service list, with other ways they were written. Adding a name changes no saved entry.", "rule.namesNone": "All names are in the list.", "rule.name": "Name", "rule.alsoWritten": "Also written as", "rule.entries": "Entries", "rule.addToList": "Add to the list", "rule.nameAdded": "Added to the service list.",
+  "rule.used": "By rule: {service}.", "rule.overrideReason": "Reason for other values (at least 10 letters)", "rule.askManager": "These values differ from the rules. Ask the owner, a manager or the CFO to save this job.",
+  "rule.package": "Each step of the package takes its commission and fee from the rules.", "rule.packageReason": "To type them yourself, enter a reason (at least 10 letters)", "rule.bulkReason": "Reason for rows with other values than the rules (at least 10 letters)", "rule.changed": "Differs", "rule.byRule": "By rule",
+  "rule.savedWith": "Saved by rule: {service}.", "rule.savedOther": "Other values were entered: {reason}",
+
+  "people.employee": "Work is for (employee)", "people.pro": "PRO", "people.save": "Save people", "people.saved": "Saved.",
+
+  "set.history": "History", "set.from": "First day", "set.reason": "Reason", "set.planHelp": "Leave the reason empty to save now. A later first day plans the change; it needs a reason.", "set.askHelp": "Tax, bank, approval and default amounts go to the owner or CFO for approval; enter a reason.",
+  "set.nothing": "Nothing was changed.", "set.saved": "Settings saved.", "set.planned": "Planned for {date}.", "set.sent": "Sent to the owner or CFO for approval.",
+  "set.missing": "Still open", "set.version": "Settings version {n}", "set.historyHelp": "A change counts from its first day. Saved entries and invoices are not calculated again.", "set.noHistory": "No changes yet.",
+  "set.no.": "No", "set.status": "Status", "set.change": "Change", "set.by": "Asked by", "set.decidedBy": "Decided by", "set.yes": "Yes", "set.no": "No",
+  "set.applied": "In use", "set.scheduled": "Planned", "set.proposed": "Waiting approval", "set.rejected": "Rejected", "set.cancelled": "Cancelled",
+  "set.approve": "Approve", "set.approvedOk": "Approved.", "set.reject": "Reject", "set.rejectedOk": "Rejected.", "set.cancel": "Cancel", "set.cancelAsk": "Cancel this planned change?", "set.cancelledOk": "Cancelled.",
 } as const;
 
 export type Key = keyof typeof en;

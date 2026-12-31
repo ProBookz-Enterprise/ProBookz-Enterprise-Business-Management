@@ -11,6 +11,8 @@ public class Tenant : Entity
     public DateOnly? PaidUntil { get; set; }
     public string Country { get; set; } = "AE";
     public string AdminNote { get; set; } = "";
+    /// <summary>The next day on which an approved settings change starts (SettingsService.ApplyDueAsync).</summary>
+    public DateOnly? NextSettingsOn { get; set; }
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 }
 

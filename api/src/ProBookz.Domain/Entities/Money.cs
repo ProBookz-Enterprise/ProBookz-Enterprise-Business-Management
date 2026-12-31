@@ -136,6 +136,8 @@ public class ReferralGroup : TenantEntity
     /// <summary>Who earns the commission (staff name or PRO).</summary>
     public string To { get; set; } = "";
     public string ReferrerType { get; set; } = "Staff";
+    /// <summary>The PRO or referrer from the list. Empty for staff and for groups made before that list existed.</summary>
+    public Guid? RepresentativeId { get; set; }
     public DateOnly? From { get; set; }
     /// <summary>fixed | percent</summary>
     public string Type { get; set; } = "fixed";

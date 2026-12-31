@@ -55,8 +55,8 @@ tr.click { cursor: pointer; } tr.click:hover td { background: #f6f9fc; }
 
 /* forms */
 .form { display: grid; gap: 10px 14px; align-items: end; }
-.form.g1 { grid-template-columns: 1fr; } .form.g2 { grid-template-columns: repeat(2, 1fr); }
-.form.g3 { grid-template-columns: repeat(3, 1fr); } .form.g4 { grid-template-columns: repeat(4, 1fr); }
+.form.g1 { grid-template-columns: 1fr; } .form.g2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.form.g3 { grid-template-columns: repeat(3, minmax(0, 1fr)); } .form.g4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .form .wide { grid-column: 1 / -1; }
 label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
 label.check { flex-direction: row; align-items: center; gap: 6px; }
@@ -65,6 +65,7 @@ input, select, textarea { font: inherit; padding: 7px 9px; border: 1px solid #cd
 input:focus, select:focus, textarea:focus { outline: 2px solid #b9d3ee; border-color: var(--brand2); }
 :is(a, button, [tabindex="0"]):focus-visible { outline: 3px solid #f0a020; outline-offset: 1px; }
 main:focus { outline: none; }
+input:disabled, select:disabled { background: #f1f4f8; color: var(--mut); }
 input[type="checkbox"] { width: 16px; height: 16px; }
 .filters label { flex-direction: row; align-items: center; }
 .multi-box { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 4px 10px; max-height: 220px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
@@ -76,13 +77,14 @@ input[type="checkbox"] { width: 16px; height: 16px; }
 .btn.sm, .btn2.sm { padding: 4px 9px; font-size: 13px; }
 .lnk { background: none; border: none; color: var(--brand2); padding: 0 4px; }
 .lnk.red { color: var(--red); } .lnk:hover { text-decoration: underline; }
+.file { position: relative; cursor: pointer; } .file input { position: absolute; inset: 0; width: 1px; height: 1px; padding: 0; opacity: 0; } .file:focus-within { outline: 2px solid var(--brand); outline-offset: 2px; }
 .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 14px; flex-wrap: wrap; }
 .tabs button { font: inherit; background: none; border: none; padding: 8px 12px; cursor: pointer; color: var(--mut); border-bottom: 2px solid transparent; }
 .tabs button.on { color: var(--brand); border-bottom-color: var(--brand); font-weight: 600; }
 
 /* lines editor (invoice) */
 .lines td { padding: 4px; } .lines input { width: 100%; }
-.lines .w-desc { min-width: 220px; } .lines .w-num { width: 110px; }
+.lines .w-desc { min-width: 220px; } .lines .w-num { width: 110px; min-width: 88px; }
 
 /* auth pages */
 .auth { min-height: 100vh; display: grid; place-items: center; padding: 20px; }
@@ -108,7 +110,7 @@ input[type="checkbox"] { width: 16px; height: 16px; }
   .shade { position: fixed; inset: 0; background: rgba(0,0,0,.35); z-index: 15; }
   .top { flex-wrap: wrap; padding: 8px 12px; } .top kbd { display: none; } .page { padding: 12px; }
   .top .menu-btn { display: inline-block; }
-  .form.g3, .form.g4 { grid-template-columns: repeat(2, 1fr); }
+  .form.g3, .form.g4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .cols2 { grid-template-columns: 1fr; }
 }
 @media print {

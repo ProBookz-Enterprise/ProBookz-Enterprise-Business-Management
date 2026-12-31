@@ -17,6 +17,15 @@ public sealed class CrudOptions<T> where T : TenantEntity
     public Func<IQueryable<T>, ITenantContext, IQueryable<T>>? Scope { get; init; }
     /// <summary>Removes fields this user may not see.</summary>
     public Func<T, ITenantContext, object>? View { get; init; }
+    /// <summary>Refuses a change this user may not make. The first argument is the saved row, or null for a new one.</summary>
+    public Func<T?, T, ITenantContext, string?>? Guard { get; init; }
+    /// <summary>Runs before the new values are copied, in the same transaction (saved row, new values).</summary>
+    public Func<T, T, AppDbContext, Task>? BeforeUpdate { get; init; }
+    public Func<T, AppDbContext, Task>? BeforeDelete { get; init; }
+    /// <summary>For archivable tables: a reason why this row can't be archived now.</summary>
+    public Func<T, AppDbContext, Task<string?>>? CanArchive { get; init; }
+    /// <summary>Writes the whole row, old and new, to the audit log (rows with inner lists, which the normal audit does not see).</summary>
+    public bool AuditWhole { get; init; }
     public Func<T, AppDbContext, Task<string?>>? Validate { get; init; }
     public Func<T, AppDbContext, Task<string?>>? CanDelete { get; init; }
     public Func<T, AppDbContext, NumberService, Task>? BeforeCreate { get; init; }
@@ -26,7 +35,7 @@ public sealed class CrudOptions<T> where T : TenantEntity
 /// <summary>Standard list/get/create/update/delete for simple tables (lists, documents, office items…).</summary>
 public static class Crud
 {
-    private static readonly HashSet<string> Protected = ["Id", "TenantId", "CreatedAt", "DeletedAt", "UserId"];
+    private static readonly HashSet<string> Protected = ["Id", "TenantId", "CreatedAt", "DeletedAt", "UserId", nameof(IArchivable.ArchivedAt), nameof(IArchivable.ArchiveReason)];
 
     public static RouteGroupBuilder MapCrud<T>(this RouteGroupBuilder parent, string path, CrudOptions<T>? options = null) where T : TenantEntity
     {
@@ -54,9 +63,12 @@ public static class Crud
             body.TenantId = db.TenantId;
             body.CreatedAt = DateTimeOffset.UtcNow;
             if (body is ISoftDelete sd) sd.DeletedAt = null;
+            if (body is IArchivable ar) { ar.ArchivedAt = null; ar.ArchiveReason = ""; }
+            if (o.Guard?.Invoke(null, body, db.Tenant) is { } no) return Results.BadRequest(new { error = no });
             if (o.Validate != null && await o.Validate(body, db) is { } err) return Results.BadRequest(new { error = err });
             if (o.BeforeCreate != null) await o.BeforeCreate(body, db, numbers);
             db.Add(body);
+            if (o.AuditWhole) db.AddAudit("added", typeof(T).Name, body.Id, body);
             await db.SaveChangesAsync();
             return Results.Ok(body);
         };
@@ -66,9 +78,16 @@ public static class Crud
         {
             var existing = await rows(db).FirstOrDefaultAsync(x => x.Id == id);
             if (existing == null) return Results.NotFound();
+            if (existing is IArchivable { ArchivedAt: not null }) return Results.BadRequest(new { error = "This is archived. Restore it before you change it." });
+            if (o.Guard?.Invoke(existing, body, db.Tenant) is { } no) return Results.BadRequest(new { error = no });
+            var before = o.AuditWhole ? System.Text.Json.JsonSerializer.SerializeToNode(existing) : null;
+            await using var tx = await db.Database.BeginTransactionAsync();
+            if (o.BeforeUpdate != null) await o.BeforeUpdate(existing, body, db);
             CopyInto(existing, body);
             if (o.Validate != null && await o.Validate(existing, db) is { } err) return Results.BadRequest(new { error = err });
+            if (o.AuditWhole) db.AddAudit("modified", typeof(T).Name, id, new { from = before, to = existing });
             await db.SaveChangesAsync();
+            await tx.CommitAsync();
             return Results.Ok(existing);
         };
         var put = g.MapPut("{id:guid}", onPut);
@@ -78,15 +97,40 @@ public static class Crud
             var existing = await rows(db).FirstOrDefaultAsync(x => x.Id == id);
             if (existing == null) return Results.NotFound();
             if (o.CanDelete != null && await o.CanDelete(existing, db) is { } err) return Results.BadRequest(new { error = err });
+            if (o.BeforeDelete != null) await o.BeforeDelete(existing, db);
+            if (o.AuditWhole) db.AddAudit("deleted", typeof(T).Name, id, existing);
             if (existing is ISoftDelete sd) sd.DeletedAt = DateTimeOffset.UtcNow;
             else db.Remove(existing);
             await db.SaveChangesAsync();
             return Results.NoContent();
         });
 
+        if (typeof(IArchivable).IsAssignableFrom(typeof(T)))
+        {
+            var archive = g.MapPost("{id:guid}/archive", async (Guid id, ArchiveInput input, AppDbContext db) =>
+            {
+                var x = await rows(db).FirstOrDefaultAsync(r => r.Id == id);
+                if (x == null) return Results.NotFound();
+                var a = (IArchivable)x;
+                var reason = input.Reason?.Trim() ?? "";
+                if (input.Archive)
+                {
+                    Db.Require(a.ArchivedAt == null, "This is already archived.");
+                    Db.Require(reason.Length is >= 3 and <= 300, "Enter a reason.");
+                    if (o.CanArchive != null && await o.CanArchive(x, db) is { } err) return Results.BadRequest(new { error = err });
+                }
+                (a.ArchivedAt, a.ArchiveReason) = input.Archive ? ((DateTimeOffset?)DateTimeOffset.UtcNow, reason) : (null, "");
+                await db.SaveChangesAsync();
+                return Results.Ok(x);
+            });
+            if ((o.WriteRoles ?? o.ReadRoles) is { } roles) archive.RequireRoles(roles);
+        }
+
         if ((o.WriteRoles ?? o.ReadRoles) is { } writers) { post.RequireRoles(writers); put.RequireRoles(writers); del.RequireRoles(writers); }
         return g;
     }
+
+    public sealed record ArchiveInput(bool Archive, string? Reason);
 
     public static void CopyInto<T>(T target, T source)
     {

@@ -19,6 +19,7 @@ public static class DataEndpoints
 {
     private static readonly (string Key, Type Type)[] Collections =
     [
+        ("customerGroups", typeof(CustomerGroup)), ("representatives", typeof(Representative)), ("services", typeof(ServiceItem)), ("serviceRules", typeof(ServiceRule)), ("openingBatches", typeof(OpeningBatch)),
         ("departments", typeof(Department)), ("staff", typeof(Staff)), ("agents", typeof(Agent)), ("customers", typeof(Customer)), ("cashBooks", typeof(CashBook)),
         ("owners", typeof(Owner)), ("packages", typeof(Package)), ("enquiries", typeof(Enquiry)), ("invoices", typeof(Invoice)), ("records", typeof(Record)),
         ("payments", typeof(Payment)), ("expenses", typeof(Expense)), ("adjustments", typeof(Adjustment)), ("reconciliations", typeof(Reconciliation)),
@@ -50,6 +51,9 @@ public static class DataEndpoints
             root["settings"] = JsonSerializer.SerializeToNode(settings, Json);
             root["seq"] = JsonSerializer.SerializeToNode(await db.NumberSeries.AsNoTracking().Where(n => n.TenantId == db.TenantId).ToDictionaryAsync(n => n.Series, n => n.NextValue), Json);
 
+            // for reading only: an import starts a new settings history
+            root["settingsHistory"] = JsonSerializer.SerializeToNode(await db.SettingsRevisions.AsNoTracking().OrderBy(r => r.CreatedAt).ToListAsync(), Json);
+
             var lines = await db.InvoiceLines.AsNoTracking().ToListAsync();
             var docs = await db.EntityDocuments.AsNoTracking().ToListAsync();
             foreach (var (key, type) in Collections)
@@ -71,7 +75,7 @@ public static class DataEndpoints
 
         g.MapPost("/import", async (HttpRequest req, AppDbContext db, ITenantContext tc) =>
         {
-            Db.Require(!await db.Records.AnyAsync() && !await db.Invoices.AnyAsync() && !await db.Payments.AnyAsync() && !await db.Expenses.AnyAsync(),
+            Db.Require(!await db.Records.AnyAsync() && !await db.Invoices.AnyAsync() && !await db.Payments.AnyAsync() && !await db.Expenses.AnyAsync() && !await db.OpeningBatches.AnyAsync(),
                 "This business already has data. Import a backup into a new, empty business.");
             JsonObject root;
             try { root = (await JsonNode.ParseAsync(req.Body))?.AsObject() ?? throw new BusinessRuleException("Empty file."); }
@@ -90,6 +94,11 @@ public static class DataEndpoints
             if (root["cashBooks"] is JsonArray { Count: > 0 })
                 db.CashBooks.RemoveRange(await db.CashBooks.Where(c => !db.Records.Any(r => r.CashBookId == c.Id)).ToListAsync());
 
+            var settingsBefore = SettingsService.Node(await db.SettingsAsync());
+            if (root["settings"] is JsonObject so) ImportSettings(await db.SettingsAsync(), so);
+            await SettingsService.RecordImportAsync(db, await db.SettingsAsync(), settingsBefore);
+            var version = (await db.SettingsAsync()).Version;
+
             foreach (var (key, type) in Collections)
             {
                 if (root[key] is not JsonArray arr) continue;
@@ -105,6 +114,7 @@ public static class DataEndpoints
                     switch (entity)
                     {
                         case Invoice inv:
+                            inv.SettingsVersion = version;
                             foreach (var (l, i) in inv.Lines.Select((l, i) => (l, i))) { l.TenantId = tc.TenantId; l.InvoiceId = inv.Id; l.Position = i; if (l.Id == Guid.Empty) l.Id = Guid.NewGuid(); }
                             break;
                         case Payment p:
@@ -113,6 +123,9 @@ public static class DataEndpoints
                         case Record r:
                             if (r.InvoiceId != null) r.Kind = RecordKind.InvoiceLine;
                             break;
+                        // people of the old business are not people of this one
+                        case OpeningBatch ob: ob.SavedBy = null; break;
+                        case ServiceRule sr: sr.DecidedBy = null; break;
                         case Reminder rem:
                             rem.UserId = null;
                             break;
@@ -133,7 +146,6 @@ public static class DataEndpoints
                 counts[key] = n;
             }
 
-            if (root["settings"] is JsonObject so) ImportSettings(await db.SettingsAsync(), so);
             if (root["seq"] is JsonObject seq)
                 foreach (var (series, value) in seq)
                     if (value is JsonValue v && v.TryGetValue<int>(out var last))
@@ -200,7 +212,7 @@ public static class DataEndpoints
                 if (a["targetId"] is null && a["id"] is { } target) { a.Remove("id"); a["targetId"] = target.DeepClone(); }
         if (key == "invoices" && o["lines"] is JsonArray lines)
             foreach (var l in lines.OfType<JsonObject>()) foreach (var (n, v) in l.ToList()) if (v is null) l.Remove(n);
-        foreach (var nested in new[] { "steps", "moves", "replies" })
+        foreach (var nested in new[] { "steps", "moves", "replies", "rows" })
             if (o[nested] is JsonArray na) foreach (var x in na.OfType<JsonObject>()) foreach (var (n, v) in x.ToList()) if (v is null) x.Remove(n);
         o.Remove("documents");
     }
@@ -234,10 +246,10 @@ public static class DataEndpoints
         so.Remove("hr");
         Clean(so, typeof(TenantSettings));
         var incoming = so.Deserialize<TenantSettings>(Json)!;
-        var tenantId = s.TenantId;
+        var (tenantId, version) = (s.TenantId, s.Version);
         foreach (var p in typeof(TenantSettings).GetProperties().Where(p => p.CanWrite && so.ContainsKey(JsonNamingPolicy.CamelCase.ConvertName(p.Name))))
             p.SetValue(s, p.GetValue(incoming));
-        s.TenantId = tenantId;
+        (s.TenantId, s.Version) = (tenantId, version);
         if (!s.ExpenseCategories.Contains("Staff commission")) s.ExpenseCategories.Insert(Math.Max(0, s.ExpenseCategories.Count - 1), "Staff commission");
         if (hr == null) return;
         decimal dec(string k, decimal d) => hr[k] is JsonValue v && decimal.TryParse(v.ToString(), NumberStyles.Number, CultureInfo.InvariantCulture, out var x) ? x : d;

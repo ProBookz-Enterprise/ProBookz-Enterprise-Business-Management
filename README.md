@@ -257,9 +257,20 @@ Owner decision (same as probookz.net migration 042): when the agent pays the gov
 ## 13. P01 changes (application shell, tenancy and permissions)
 
 - **Upgrade**: run the migration `TenantRowSecurity` (section 2). It does not change existing rows. Everybody must sign in once again.
-- **Business separation**: the API checks the user, membership, role and plan in the database on every request; every id sent by a user must belong to the same business (`ReferenceGuard`); PostgreSQL row-level security is the second guard.
+- **Business separation**: the API checks the user, membership, role and plan in the database on every request; every id sent by a user must belong to the same business and be of the right kind (`ReferenceGuard`; only an unchanged id in the same column of an old row is left alone); PostgreSQL row-level security is the second guard.
 - **New tables**: a table with `tenant_id` needs its own row-security policy in its migration, and its references need a line in `ReferenceGuard.Of`. Tests fail when either is forgotten.
 - **Database work by hand**: with row security on, a query in psql shows no business rows until you run `SET app.tenant_id = '<business id>';`. Make backups as an administrator, or `pg_dump` stops with an error.
 - **Search** (Ctrl+K) and **+ New** show only what the role and plan allow. The rules for menu, New list and pages are together in `web/src/nav.ts`.
 - **Texts** of the shell, sign-in pages and dashboard are in `web/src/locales/en.ts`. `npm run strings` counts the texts still inside other screens. In development, `?lang=x-long` and `?lang=x-rtl` before the `#` show long text and a right-to-left layout for testing.
 - **Packages**: all versions are exact, in `api/Directory.Packages.props`.
+
+## 14. P02 changes (master data, service rules and opening balances)
+
+- **Upgrade**: make a backup, then run the migration `MasterDataAndOpenings` (section 2). It adds six tables and new columns and changes no existing row or figure.
+- **Opening balances** are on their own page (owner and CFO). One date for the whole business, a table for each kind of account, paste from Excel or a CSV file, preview, then everything or nothing is saved. A later correction needs a reason and stays in the log. The normal forms no longer change opening balances.
+- **Service list and service rules**: names with other spellings, commission and fee by agent, prices by customer or group, and steps by government fee. A rule counts only after the owner or CFO approves it, from its first day. The pure logic is `ServiceRules.Resolve`.
+- **Automatic rules are off** until the owner or CFO turns them on in Settings. When on, saving checks commission, agent fee and discount on the server; only owner, manager and CFO can save other values, with a reason. A saved entry keeps its values and the rules it used (`Record.RuleSnapshot`).
+- **Settings** have versions. Tax, bank, approval and default amounts need the owner or CFO; a manager can ask for a change. A change can start on a later day. An issued invoice keeps the business name, address, TRN and wording of its day.
+- **Archive**: a customer, agent, cash book, partner, company, employee, PRO or service that was used is archived with a reason, not deleted. `IArchivable` rows can't be chosen for new work (`ReferenceGuard`).
+- **PRO & referrers** are a list of their own, with many companies and customers each. They are not logins.
+- **CSV columns** for opening balances: `type,name,phone,owes_us,we_owe,balance,limit,customer`; types `customer, agent, cash, card, loan, partner, staff, company`.

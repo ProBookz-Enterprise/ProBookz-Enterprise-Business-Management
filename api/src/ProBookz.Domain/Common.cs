@@ -18,6 +18,13 @@ public interface ISoftDelete
     DateTimeOffset? DeletedAt { get; set; }
 }
 
+/// <summary>A party or list item that is no longer used. It stays in old records and reports, but new work can't choose it (ReferenceGuard).</summary>
+public interface IArchivable
+{
+    DateTimeOffset? ArchivedAt { get; set; }
+    string ArchiveReason { get; set; }
+}
+
 public static class RecordStatus
 {
     public const string Pending = "pending";
