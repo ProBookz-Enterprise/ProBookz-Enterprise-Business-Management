@@ -13,7 +13,7 @@ namespace ProBookz.Api.Features;
 public static class MoneyEndpoints
 {
     public sealed record AdjustmentInput(DateOnly Date, string AccountType, Guid AccountId, decimal Amount, string Category, string Reason, Guid? ReconciliationId);
-    public sealed record DecisionInput(string? Note);
+    public sealed record DecisionInput(string? Note, uint? Version = null);
     public sealed record ReconcileInput(DateOnly Date, string AccountType, Guid AccountId, decimal ActualBalance, string? Note, bool CreateAdjustment);
     public sealed record LoanPayInput(DateOnly Date, Guid FromCashBookId, decimal Amount, decimal? Interest, string? Note);
     public sealed record CardPayInput(DateOnly Date, Guid FromCashBookId, decimal Amount, string? Note);
@@ -189,6 +189,7 @@ public static class MoneyEndpoints
         g.MapPost("/adjustments/{id:guid}/{decision:regex(^(approve|reject)$)}", async (Guid id, string decision, DecisionInput d, AppDbContext db, ITenantContext tc) =>
         {
             var a = await db.Adjustments.GetAsync(id, "Adjustment");
+            Db.Expect(a, Db.Seen(d.Version));
             Db.Require(a.Status == "pending", "Already decided.");
             a.Status = decision == "approve" ? "approved" : "rejected";
             a.DecidedAt = DateTimeOffset.UtcNow; a.DecidedBy = tc.UserId; a.DecisionNote = d.Note ?? "";

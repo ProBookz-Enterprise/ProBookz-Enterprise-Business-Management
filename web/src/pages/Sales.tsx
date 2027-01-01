@@ -274,7 +274,7 @@ export function InvoiceView({ id }: { id: string }) {
   };
   const cancel = async () => {
     const reason = await ask({ title: t("inv.cancelTitle", { no: inv.no }), text: t(quote ? "inv.cancelQuote" : "inv.cancelText"), reason: t("set.reason"), ok: t("inv.cancel") });
-    if (reason !== null) { await act(() => api.post(`/invoices/${id}/void`, { reason }), t("inv.cancelled")); void reload(); }
+    if (reason !== null) { await act(() => api.post(`/invoices/${id}/void`, { reason, version: inv.rowVersion }), t("inv.cancelled")); void reload(); }
   };
   const close = async () => {
     const reason = await ask({ title: t("inv.closeTitle", { no: inv.no }), text: t("inv.closeText"), reason: t("inv.closeReason"), ok: t("inv.close") });

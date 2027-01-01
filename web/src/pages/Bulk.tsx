@@ -13,6 +13,8 @@ import { differs, ruled, useEmployees, type Employee } from "./Sales";
 type Draft = {
   key: number; date: string; customerId: string; application: string; applicationNo: string; amount: number; cashBookId: string; agentId: string; cusDiscount: number; serviceCharge: number;
   agentCommission: number; agentFee: number; staffId: string; beneficiaryId: string; vat: boolean; repeat: boolean;
+  /** something was typed as date, pasted or read from a file; the date we fill in ourselves does not count */
+  given: boolean;
   /** what the file said and nobody could find in the lists; the row can't be saved until it is chosen */
   unknown: Partial<Record<Field, string>>;
 };
@@ -26,10 +28,10 @@ const FIELDS: [Field, string][] = [["date", "date"], ["customerId", "customer"],
   ["serviceCharge", "service_charge"], ["cusDiscount", "discount"], ["agentCommission", "commission"], ["agentFee", "agent_fee"], ["staffId", "staff"], ["vat", "vat"], ["beneficiaryId", "employee"]];
 const MONEY: Field[] = ["amount", "serviceCharge", "cusDiscount", "agentCommission", "agentFee"];
 let nextKey = 1;
-const blank = (date = todayStr()): Draft => ({ key: nextKey++, date, customerId: "", application: "", applicationNo: "", amount: 0, cashBookId: "", agentId: "", cusDiscount: 0, serviceCharge: 0, agentCommission: 0, agentFee: 0, staffId: "", beneficiaryId: "", vat: true, repeat: false, unknown: {} });
+const blank = (date = todayStr()): Draft => ({ key: nextKey++, date, customerId: "", application: "", applicationNo: "", amount: 0, cashBookId: "", agentId: "", cusDiscount: 0, serviceCharge: 0, agentCommission: 0, agentFee: 0, staffId: "", beneficiaryId: "", vat: true, repeat: false, given: false, unknown: {} });
 const blanks = (n: number, date?: string) => Array.from({ length: n }, () => blank(date));
-/** The same rule as the server: a row counts as soon as anything of the job is typed. */
-const filled = (r: Draft) => !!(r.application.trim() || r.applicationNo.trim() || MONEY.some((k) => r[k]) || Object.keys(r.unknown).length);
+/** The same rule as the server: a row counts as soon as one field of it is filled, so a half finished row is never skipped. */
+const filled = (r: Draft) => !!(r.given || !r.vat || r.customerId || r.cashBookId || r.agentId || r.staffId || r.beneficiaryId || r.application.trim() || r.applicationNo.trim() || MONEY.some((k) => r[k]) || Object.keys(r.unknown).length);
 const label = (f: Field) => t(`bulk.${f}` as Key);
 
 /** "1,250.50" → 1250.5; NaN when it is not an amount. */
@@ -46,11 +48,11 @@ const day = (s: string) => {
 
 /** Puts one text into one cell. A name that is missing, archived or used twice is kept as "not found" and shown; it is never dropped or guessed. */
 function put(r: Draft, f: Field, text: string, lk: Lookups, employees: Employee[]): Draft {
-  const s = text.trim(), next = { ...r, unknown: { ...r.unknown } };
+  const s = text.trim(), next = { ...r, given: r.given || s !== "", unknown: { ...r.unknown } };
   delete next.unknown[f];
   const no = () => { next.unknown[f] = s; };
   const name = (list: { id: string; name: string }[]) => { const hits = list.filter((x) => x.name.trim().toLowerCase() === s.toLowerCase()); return hits.length === 1 ? hits[0].id : (no(), ""); };
-  if (f === "date") { if (s) { const d = day(s); if (d) next.date = d; else no(); } }
+  if (f === "date") { const d = s && day(s); if (s && !d) no(); next.date = d || ""; } // no date in the file: ask for it, never take today's
   else if (f === "application" || f === "applicationNo") next[f] = s;
   else if (f === "vat") { const yes = ["", "yes", "y", "true", "1", "on"].includes(s.toLowerCase()); if (!yes && !["no", "n", "false", "0", "off"].includes(s.toLowerCase())) no(); next.vat = yes; }
   else if (MONEY.includes(f)) { const n = s === "" ? 0 : amount(s); if (Number.isNaN(n)) { no(); next[f as "amount"] = 0; } else next[f as "amount"] = n; }
@@ -94,7 +96,7 @@ function Entry() {
     setAll((rs) => rs.map((r) => {
       if (r.key !== key) return r;
       const unknown = { ...r.unknown }; for (const k of Object.keys(p)) delete unknown[k as Field];
-      return { ...r, ...p, unknown };
+      return { ...r, given: p.date === undefined ? r.given : p.date !== "", ...p, unknown };
     }));
     setPreview(null);
     setFound((f) => { if (!f.has(key)) return f; const n = new Map(f); n.delete(key); return n; });
@@ -105,10 +107,10 @@ function Entry() {
   const replace = (next: Draft[]) => { setAll(next); setPreview(null); setFound(new Map()); };
 
   const body = (list: Draft[], creditReason?: string) => ({
-    rows: list.map(({ key: _k, unknown, ...r }) => ({
-      ...r, date: r.date || null, customerId: r.customerId || null, cashBookId: r.cashBookId || null, agentId: r.agentId || null, staffId: r.staffId || null, beneficiaryId: r.beneficiaryId || null, overrideReason: reason.trim() || null,
+    rows: list.map((row) => { const { key: _k, unknown, ...r } = row, started = filled(row); return {
+      ...r, given: started, date: (started && r.date) || null, customerId: r.customerId || null, cashBookId: r.cashBookId || null, agentId: r.agentId || null, staffId: r.staffId || null, beneficiaryId: r.beneficiaryId || null, overrideReason: reason.trim() || null,
       unknown: Object.entries(unknown).map(([f, s]) => `${label(f as Field)} “${s}”`).join(", ") || null,
-    })),
+    }; }),
     name: file?.name ?? null, original: file?.text ?? null, creditReason: creditReason ?? null,
   });
   const keep = (list: Draft[], results: Result[]) => setFound(new Map(results.map((r) => [list[r.row - 1].key, r])));

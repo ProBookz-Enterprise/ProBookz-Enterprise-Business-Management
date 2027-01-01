@@ -119,7 +119,7 @@ public static class SalesEndpoints
         g.MapPost("/invoices/{id:guid}/convert", async (Guid id, ConvertInput? input, InvoiceService svc) => Results.Ok(await svc.ConvertAsync(id, input ?? new())));
         g.MapPost("/invoices/{id:guid}/close", async (Guid id, ReasonRequest r, InvoiceService svc) => Results.Ok(await svc.CloseQuoteAsync(id, true, r.Reason, r.Version)));
         g.MapPost("/invoices/{id:guid}/reopen", async (Guid id, VersionRequest? r, InvoiceService svc) => Results.Ok(await svc.CloseQuoteAsync(id, false, null, r?.Version)));
-        g.MapPost("/invoices/{id:guid}/void", async (Guid id, ReasonRequest? r, InvoiceService svc) => { await svc.VoidAsync(id, r?.Reason); return Results.NoContent(); })
+        g.MapPost("/invoices/{id:guid}/void", async (Guid id, ReasonRequest? r, InvoiceService svc) => { await svc.VoidAsync(id, r?.Reason, r?.Version); return Results.NoContent(); })
             .RequireRoles(Roles.Managers);
 
         g.MapPost("/invoices/{id:guid}/payments", async (Guid id, InvoicePaymentRequest r, AppDbContext db, MoneyService money, LedgerLoader loader, InvoiceService svc) =>
@@ -264,7 +264,7 @@ public static class SalesEndpoints
         d.MapDelete("/records/{id:guid}", async (Guid id, [Microsoft.AspNetCore.Mvc.FromBody] ReasonRequest? req, AppDbContext db, Application.ITenantContext tc) =>
         {
             var r = await db.Records.GetAsync(id);
-            Db.Expect(r, req?.Version);
+            Db.Expect(r, Db.Seen(req?.Version));
             Db.Require(r.InvoiceId == null, "This row belongs to an invoice — edit or cancel the invoice instead.");
             Db.RequireMayChange(r, await db.SettingsAsync(), tc);
             db.AddAudit("deleted_because", nameof(Record), id, new { r.TxnNo, reason = Db.Reason(req?.Reason) });
@@ -277,7 +277,7 @@ public static class SalesEndpoints
         {
             await using var tx = await db.BeginAsync();
             var r = await db.Records.GetAsync(id);
-            Db.Expect(r, req?.Version);
+            Db.Expect(r, Db.Seen(req?.Version));
             credit.Reason = req?.CreditReason;
             Db.Require(r.Status == RecordStatus.Rejected, "Only a rejected entry can be restored.");
             var old = r.Copy();
@@ -328,11 +328,7 @@ public static class SalesEndpoints
         }).RequireRoles(Roles.Managers);
 
         d.MapPost("/records/review", async (ReviewInput input, ReviewService svc) =>
-        {
-            var rows = input.Rows ?? [];
-            Db.Require(rows.All(r => r.Version != null), "Send the version of every entry, so that nothing is decided that nobody saw.");
-            return Results.Ok(new { step = input.Step, decided = (await svc.DecideAsync(input.Step, rows, input.Reason)).Count });
-        }).RequireRoles(Roles.Managers);
+            Results.Ok(new { step = input.Step, decided = (await svc.DecideAsync(input.Step, input.Rows ?? [], input.Reason)).Count })).RequireRoles(Roles.Managers);
 
         d.MapPost("/records/{id:guid}/approve", async (Guid id, VersionRequest? req, ReviewService svc) => Results.Ok(await svc.DecideOneAsync("approve", id, req?.Version, null))).RequireRoles(Roles.Managers);
         d.MapPost("/records/{id:guid}/reject", async (Guid id, RejectRequest req, ReviewService svc) => Results.Ok(await svc.DecideOneAsync("reject", id, req.Version, req.Reason))).RequireRoles(Roles.Managers);

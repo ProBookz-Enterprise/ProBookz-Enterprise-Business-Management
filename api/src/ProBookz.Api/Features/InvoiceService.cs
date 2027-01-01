@@ -156,11 +156,12 @@ public sealed class InvoiceService(AppDbContext db, NumberService numbers, Money
         return q;
     }
 
-    public async Task VoidAsync(Guid id, string? reason)
+    public async Task VoidAsync(Guid id, string? reason, uint? version)
     {
         await using var tx = await db.BeginAsync();
         await LockAsync(id);
         var inv = await db.Invoices.GetAsync(id, "Invoice");
+        Db.Expect(inv, Db.Seen(version));
         Db.Require(inv.Status is not (InvoiceStatus.Void or InvoiceStatus.Converted), "Already cancelled or converted.");
         if (inv.Kind == InvoiceKind.Invoice)
             Db.Require(!await db.PaymentAllocations.AnyAsync(a => a.TargetId == id && db.Payments.Any(p => p.Id == a.PaymentId)),

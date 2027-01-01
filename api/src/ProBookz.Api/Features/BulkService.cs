@@ -10,9 +10,10 @@ using static ProBookz.Application.Ledger.Calc;
 namespace ProBookz.Api.Features;
 
 /// <param name="Unknown">What the imported file says and nobody could find in the lists, so the row waits instead of losing it.</param>
+/// <param name="Given">The person started this row, also when nothing of it is left here, such as only an unticked VAT box. A row that was started is never skipped.</param>
 /// <param name="Repeat">The person looked at it: this row is a second job, not the same one again.</param>
 public sealed record BulkRow(DateOnly? Date, Guid? CustomerId, string? Application, string? ApplicationNo, decimal Amount, Guid? CashBookId, Guid? AgentId,
-    decimal CusDiscount, decimal ServiceCharge, decimal AgentCommission, decimal AgentFee, Guid? StaffId, bool Vat, string? OverrideReason = null, Guid? BeneficiaryId = null, bool Repeat = false, string? Unknown = null);
+    decimal CusDiscount, decimal ServiceCharge, decimal AgentCommission, decimal AgentFee, Guid? StaffId, bool Vat, string? OverrideReason = null, Guid? BeneficiaryId = null, bool Repeat = false, string? Unknown = null, bool Given = false);
 /// <param name="OnlyGood">Save the rows without a problem and give the others back. Otherwise one wrong row stops everything.</param>
 /// <param name="Original">The imported file as text, kept for downloading.</param>
 public sealed record BulkInput(List<BulkRow>? Rows, bool OnlyGood = false, string? Name = null, string? Original = null, string? CreditReason = null);
@@ -39,7 +40,8 @@ public sealed class BulkService(AppDbContext db, NumberService numbers, RuleServ
         public void Fail(string problem) { Problems.Add(problem); State = "error"; }
     }
 
-    private static bool Empty(BulkRow r) => string.IsNullOrWhiteSpace(r.Application) && string.IsNullOrWhiteSpace(r.ApplicationNo) && r.Amount == 0 && r.ServiceCharge == 0 && r.CusDiscount == 0 && r.AgentCommission == 0 && r.AgentFee == 0 && string.IsNullOrWhiteSpace(r.Unknown);
+    /// <summary>A blank line of the table. One filled field is enough to make it a row that must be saved or come back with its problem (GAP-003).</summary>
+    private static bool Empty(BulkRow r) => !r.Given && r.Date == null && r.CustomerId == null && r.CashBookId == null && r.AgentId == null && r.StaffId == null && r.BeneficiaryId == null && string.IsNullOrWhiteSpace(r.Application) && string.IsNullOrWhiteSpace(r.ApplicationNo) && r.Amount == 0 && r.ServiceCharge == 0 && r.CusDiscount == 0 && r.AgentCommission == 0 && r.AgentFee == 0 && string.IsNullOrWhiteSpace(r.Unknown);
 
     private async Task<(List<Line> Lines, Ledger? Books)> CheckAsync(List<BulkRow> rows, bool findRepeats)
     {
@@ -86,7 +88,9 @@ public sealed class BulkService(AppDbContext db, NumberService numbers, RuleServ
             if (EntryRules.Problem(rec, null) is { } wrong) l.Fail(wrong);
             if (settings.AutoRules && customer != null && r.Date != null)
                 try { await rules.ApplyAsync(rec, rec.Application, rec.ServiceCharge, rec.CusDiscount, r.OverrideReason); } catch (BusinessRuleException ex) { l.Fail(ex.Message); }
-            if (name == "") l.Warnings.Add("No service was given; it is saved as “Service”.");
+            // a customer, a number or a day alone is not a job yet; saving it would make an entry of 0.00 that nobody meant
+            if (name == "" && rec is { Amount: 0, ServiceCharge: 0, CusDiscount: 0, AgentCommission: 0, AgentFee: 0 }) l.Fail("Enter the service or an amount.");
+            else if (name == "") l.Warnings.Add("No service was given; it is saved as “Service”.");
             if (rec.AgentId == null && (rec.AgentCommission != 0 || rec.AgentFee != 0)) l.Warnings.Add("There is a commission or agent fee, but no agent.");
             if (Ledger.Profit(rec) < -0.005m) l.Warnings.Add($"This job loses {-Ledger.Profit(rec):N2}.");
             if (packages.Contains(name)) l.Warnings.Add("This is the name of a package. Bulk entry saves it as one line; use Quick entry to add all its steps.");

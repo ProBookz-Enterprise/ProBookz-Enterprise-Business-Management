@@ -19,6 +19,12 @@ public sealed class DbFactAttribute : FactAttribute
     public DbFactAttribute() { if (AppFixture.Admin == null) Skip = "Set PROBOOKZ_TEST_DB to run the PostgreSQL tests (README, section 5)."; }
 }
 
+/// <summary>The same for a test with several cases.</summary>
+public sealed class DbTheoryAttribute : TheoryAttribute
+{
+    public DbTheoryAttribute() { if (AppFixture.Admin == null) Skip = "Set PROBOOKZ_TEST_DB to run the PostgreSQL tests (README, section 5)."; }
+}
+
 [CollectionDefinition("app")]
 public sealed class AppCollection : ICollectionFixture<AppFixture>;
 
@@ -137,6 +143,17 @@ public sealed class Client(HttpClient http)
         var (s, b) = await Call(method, path, body);
         Assert.True(s is 200 or 204, $"{method} {path} answered {s}: {b}");
         return b;
+    }
+
+    /// <summary>The body of a decision with the version that the screen shows now. The path is the one of the decision, such as /records/{id}/approve.</summary>
+    public async Task<System.Text.Json.Nodes.JsonObject> Seen(string path, object? body = null)
+    {
+        var (kind, id) = (path.Split('/')[1], Guid.Parse(path.Split('/')[2]));
+        var row = kind == "invoices" ? (await Ok("GET", $"/invoices/{id}")).GetProperty("invoice")
+            : (await Ok("GET", kind == "records" ? "/records?from=2000-01-01&to=2100-01-01" : "/" + kind)).EnumerateArray().Single(r => r.GetProperty("id").GetGuid() == id);
+        var o = JsonSerializer.SerializeToNode(body ?? new { }, JsonSerializerOptions.Web)!.AsObject();
+        o["version"] = row.GetProperty("rowVersion").GetUInt32();
+        return o;
     }
 
     public async Task<Guid> Create(string path, object body) => (await Ok("POST", path, body)).GetProperty("id").GetGuid();

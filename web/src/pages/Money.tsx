@@ -205,7 +205,7 @@ export function CashBookStatement({ id }: { id: string }) {
 }
 
 // ---------------- reconcile & adjustments ----------------
-interface Adj { id: string; adjNo: string; date: string; accountType: string; accountId: string; amount: number; category: string; reason: string; status: string; decisionNote: string }
+interface Adj { id: string; adjNo: string; date: string; accountType: string; accountId: string; amount: number; category: string; reason: string; status: string; decisionNote: string; rowVersion: number }
 interface Rec { id: string; date: string; accountType: string; accountId: string; systemBalance: number; actualBalance: number; variance: number; note: string; resolutionStatus: string | null }
 export function Adjustments() {
   const lk = useLookups();
@@ -249,8 +249,8 @@ export function Adjustments() {
           { h: "Reason", c: (x) => x.reason }, { h: "Amount", r: true, c: (x) => <Money v={x.amount} /> },
           { h: "Status", c: (x) => <Badge text={x.status} tone={x.status === "approved" ? "green" : x.status === "rejected" ? "red" : "amber"} /> },
           { h: "", c: (x) => x.status === "pending" && can("owner", "cfo") && <span className="row">
-            <button className="lnk" onClick={() => act(() => api.post(`/adjustments/${x.id}/approve`, {}), "Approved.").then(reload)}>Approve</button>
-            <button className="lnk red" onClick={() => act(() => api.post(`/adjustments/${x.id}/reject`, { note: prompt("Reason?") ?? "" }), "Rejected.").then(reload)}>Reject</button>
+            <button className="lnk" onClick={() => act(() => api.post(`/adjustments/${x.id}/approve`, { version: x.rowVersion }), "Approved.").then(reload)}>Approve</button>
+            <button className="lnk red" onClick={() => act(() => api.post(`/adjustments/${x.id}/reject`, { note: prompt("Reason?") ?? "", version: x.rowVersion }), "Rejected.").then(reload)}>Reject</button>
           </span> },
         ]} />
       </Card>

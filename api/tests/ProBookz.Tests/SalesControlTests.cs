@@ -197,7 +197,7 @@ public class SalesControlTests(AppFixture app)
         async Task<string> States() => string.Join(" ", (await Records(owner)).OrderBy(r => Num(r, "serviceCharge")).Select(r => Str(r, "status")[..3]));
 
         Assert.Equal(403, await staff.Status("POST", "/records/review", Review("manager", seen)));
-        await Refused(manager, "POST", "/records/review", new { step = "manager", rows = new[] { new { id = Id(seen[0]) } } }, "version of every entry");
+        await Refused(manager, "POST", "/records/review", new { step = "manager", rows = new[] { new { id = Id(seen[0]) } } }, "which version");
         await Refused(owner, "POST", "/records/review", Review("final", seen[..1]), "needs the first approval"); // no step can be skipped
         // one of the rows was changed after the person saw it: nothing at all is approved
         await owner.Ok("PUT", "/records/" + Id(seen[1]), new { date = Today, customerId = customer, application = "Typing", amount = 0, serviceCharge = 250, cusDiscount = 0, agentCommission = 0, agentFee = 0 });
@@ -229,8 +229,8 @@ public class SalesControlTests(AppFixture app)
         Assert.Equal(["reopened", "approved_final", "approved"], history.Where(a => a is not ("added" or "modified")));
         Assert.Contains("Wrong price", (await manager.Ok("GET", $"/records/{Id(seen[0])}/history")).ToString());
         Assert.Equal(403, await staff.Status("GET", $"/records/{Id(seen[0])}/history"));
-        await Refused(owner, "DELETE", "/records/" + Id(seen[3]), null, "Enter a reason");
-        Assert.Equal(204, await owner.Status("DELETE", "/records/" + Id(seen[3]), new { reason = "Entered twice" }));
+        await Refused(owner, "DELETE", "/records/" + Id(seen[3]), await owner.Seen("/records/" + Id(seen[3])), "Enter a reason");
+        Assert.Equal(204, await owner.Status("DELETE", "/records/" + Id(seen[3]), await owner.Seen("/records/" + Id(seen[3]), new { reason = "Entered twice" })));
         Assert.Equal(1, await Audits(owner, "deleted_because", Id(seen[3])));
     }
 
@@ -246,12 +246,12 @@ public class SalesControlTests(AppFixture app)
         async Task<decimal> Income() => Num((await owner.Ok("GET", $"/reports/profit-loss?from={Today}&to={Today}")), "profit");
         var path = "/records/" + Id((await Records(owner)).Single());
         Assert.Equal(0, await Income());
-        await owner.Ok("POST", path + "/approve");
-        await Refused(owner, "POST", path + "/approve", null, "another person must give the final one");
+        await owner.Ok("POST", path + "/approve", await owner.Seen(path + "/approve"));
+        await Refused(owner, "POST", path + "/approve", await owner.Seen(path + "/approve"), "another person must give the final one");
         Assert.Equal(0, await Income()); // the first approval alone does not open the gate
-        await cfo.Ok("POST", path + "/approve");
+        await cfo.Ok("POST", path + "/approve", await cfo.Seen(path + "/approve"));
         Assert.Equal(100, await Income());
-        await cfo.Ok("POST", path + "/reopen", new { reason = "Wrong price" });
+        await cfo.Ok("POST", path + "/reopen", await cfo.Seen(path + "/reopen", new { reason = "Wrong price" }));
         Assert.Equal(0, await Income());
 
         static JsonNode With(JsonElement e, string key, JsonNode? value) { var n = JsonNode.Parse(e.GetRawText())!; n[key] = value; return n; }
@@ -276,7 +276,7 @@ public class SalesControlTests(AppFixture app)
         Assert.Equal(1, await Audits(owner, "approval_cancelled"));
         await Step("manager"); await Step("final");
         await Refused(owner, "PUT", "/invoices/" + inv, Doc(customer, 0, 170, vat: true, line: line), "is locked");
-        await Refused(manager, "POST", $"/invoices/{inv}/void", new { reason = "Wrong customer" }, "Only the owner or CFO");
+        await Refused(manager, "POST", $"/invoices/{inv}/void", await manager.Seen($"/invoices/{inv}/void", new { reason = "Wrong customer" }), "Only the owner or CFO");
         await Step("reopen", "New price again");
         await owner.Ok("PUT", "/invoices/" + inv, Doc(customer, 0, 170, vat: true, line: line, reason: "Price agreed by phone"));
 
@@ -288,12 +288,12 @@ public class SalesControlTests(AppFixture app)
             await Assert.ThrowsAsync<Npgsql.PostgresException>(() => AppFixture.Sql(app.AdminDb, sql));
 
         // a rejected line stays on the document and says so; it is not charged (GAP-079)
-        await owner.Ok("POST", $"/records/{Id((await Page()).GetProperty("records")[0])}/reject", new { reason = "Not done" });
+        await owner.Ok("POST", $"/records/{Id((await Page()).GetProperty("records")[0])}/reject", new { reason = "Not done", version = Version((await Page()).GetProperty("records")[0]) });
         var page = await Page();
         Assert.Equal((line, "Not done"), (page.GetProperty("rejectedLines")[0].GetProperty("lineId").GetGuid(), Str(page.GetProperty("rejectedLines")[0], "reason")));
         Assert.Equal((178.5m, 0m), (Num(page.GetProperty("invoice"), "total"), Num(page.GetProperty("state"), "total")));
-        await Refused(owner, "POST", $"/invoices/{inv}/void", null, "Enter a reason");
-        Assert.Equal(204, await owner.Status("POST", $"/invoices/{inv}/void", new { reason = "Wrong customer" }));
+        await Refused(owner, "POST", $"/invoices/{inv}/void", await owner.Seen($"/invoices/{inv}/void"), "Enter a reason");
+        Assert.Equal(204, await owner.Status("POST", $"/invoices/{inv}/void", await owner.Seen($"/invoices/{inv}/void", new { reason = "Wrong customer" })));
         Assert.Equal("Wrong customer", Str((await Page()).GetProperty("invoice"), "statusReason"));
     }
 
@@ -310,7 +310,7 @@ public class SalesControlTests(AppFixture app)
         var dates = one.GetProperty("rows").EnumerateArray().Concat(two.GetProperty("rows").EnumerateArray()).Select(r => Str(r, "date")).ToArray();
         Assert.Equal(dates.OrderDescending(), dates);
         Assert.Equal(130, dates.Distinct().Count());
-        await c.Ok("POST", $"/records/{Id(one.GetProperty("rows")[0])}/reject", new { reason = "Entered twice" });
+        await c.Ok("POST", $"/records/{Id(one.GetProperty("rows")[0])}/reject", new { reason = "Entered twice", version = Version(one.GetProperty("rows")[0]) });
         var again = await c.Ok("GET", "/records/page?" + all);
         Assert.Equal((130, 1, 130m * 131 / 2 - 1), (again.GetProperty("total").GetInt32(), again.GetProperty("rejected").GetInt32(), Num(again.GetProperty("totals"), "serviceCharge")));
         var csv = (await c.Text("/records/export?" + all)).Trim().Split('\n');
@@ -352,9 +352,9 @@ public class SalesControlTests(AppFixture app)
         object edit(string? reason) => new { date = Today, customerId = customer, application = "Typing", amount = 0, serviceCharge = 20, cusDiscount = 0, agentCommission = 0, agentFee = 0, creditReason = reason };
         await Refused(manager, "PUT", "/records/" + Id(row), edit(null), "over the credit limit");
         await manager.Ok("PUT", "/records/" + Id(row), edit(why));
-        await owner.Ok("POST", $"/records/{Id(row)}/reject", new { reason = "Entered twice" });
-        await Refused(manager, "POST", $"/records/{Id(row)}/restore", null, "over the credit limit");
-        await manager.Ok("POST", $"/records/{Id(row)}/restore", new { creditReason = why });
+        await owner.Ok("POST", $"/records/{Id(row)}/reject", await owner.Seen($"/records/{Id(row)}/reject", new { reason = "Entered twice" }));
+        await Refused(manager, "POST", $"/records/{Id(row)}/restore", await manager.Seen($"/records/{Id(row)}/restore"), "over the credit limit");
+        await manager.Ok("POST", $"/records/{Id(row)}/restore", await manager.Seen($"/records/{Id(row)}/restore", new { creditReason = why }));
         Assert.Equal(6, await Audits(owner, "credit_override", customer));
         Assert.Equal(150, await Owes(owner, customer));
 
@@ -439,7 +439,8 @@ public class SalesControlTests(AppFixture app)
         Assert.Equal(3625, Num((await Records(c)).Single(), "agentFee"));
         await Refused(c, "POST", "/bulk-entry", """[{"date":"2026-12-01","customerId":null,"application":"x","serviceCharge":1}]""", "Row 1: Choose the customer.");
         await Refused(c, "POST", "/bulk-entry", """[{"customerId":null,"application":"","serviceCharge":0,"agentFee":2}]""", "Enter the date. Choose the customer.");
-        await Refused(c, "POST", "/bulk-entry", new[] { Row(null, 0, service: "") }, "Nothing to save");
+        await Refused(c, "POST", "/bulk-entry", new[] { Row(null, 0, service: "") }, "Row 1: Choose the customer."); // only a date: started, so not skipped (P04 review)
+        await Refused(c, "POST", "/bulk-entry", "[{},{}]", "Nothing to save");
 
         // over the limit: all rows of that customer wait, the others are saved
         var r = await c.Ok("POST", "/bulk-entry/save", new { rows = new[] { Row(customer, 100, app: "1"), Row(free, 5), Row(customer, 100, app: "2") }, onlyGood = true });

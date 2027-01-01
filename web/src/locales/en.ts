@@ -135,7 +135,7 @@ export const en = {
 
   "quick.loss": "This job loses money", "quick.discount": "The discount is more than the service charge, so this can't be saved. Lower the discount.", "quick.negative": "An amount can't be negative. To take a job back, reject it in the data pool.",
 
-  "bulk.tabEntry": "Enter rows", "bulk.tabSaved": "Saved batches", "bulk.title": "Many jobs without an invoice", "bulk.help": "Type rows, paste a block from Excel into a cell, or import a CSV file. Empty rows are skipped. Nothing is saved before you press Save all.",
+  "bulk.tabEntry": "Enter rows", "bulk.tabSaved": "Saved batches", "bulk.title": "Many jobs without an invoice", "bulk.help": "Type rows, paste a block from Excel into a cell, or import a CSV file. Empty rows are skipped. A row with even one field filled must be completed or removed. Nothing is saved before you press Save all.",
   "bulk.date": "Date", "bulk.customerId": "Customer", "bulk.application": "Service", "bulk.applicationNo": "App. no", "bulk.amount": "Govt fee", "bulk.cashBookId": "Paid from", "bulk.agentId": "Agent", "bulk.serviceCharge": "Service ch.", "bulk.cusDiscount": "Discount",
   "bulk.agentCommission": "Comm.", "bulk.agentFee": "Agent fee", "bulk.staffId": "Staff", "bulk.vat": "VAT", "bulk.beneficiaryId": "Employee", "bulk.result": "Check",
   "bulk.template": "Template", "bulk.import": "Import CSV", "bulk.check": "Check", "bulk.saveAll": "Save all", "bulk.saveGood": "Save the {n} good rows, keep the others here", "bulk.saveGood_one": "Save the {n} good row, keep the others here", "bulk.saveAnyway": "Save anyway",

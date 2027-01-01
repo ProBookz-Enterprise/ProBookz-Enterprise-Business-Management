@@ -8,7 +8,7 @@ using ProBookz.Infrastructure;
 
 namespace ProBookz.Api.Features;
 
-/// <summary>One entry as the person saw it.</summary>
+/// <summary>One entry as the person saw it. A missing version can be sent, so that it gets a clear answer instead of counting as version 0; it is always refused.</summary>
 public sealed record ReviewRow(Guid Id, uint? Version);
 /// <summary>Step: manager | final | reject | reopen.</summary>
 public sealed record ReviewInput(string Step, List<ReviewRow>? Rows, string? Reason = null);
@@ -26,13 +26,14 @@ public sealed class ReviewService(AppDbContext db, ITenantContext tenant)
         Db.Require(step is "manager" or "final" or "reject" or "reopen", "Unknown step.");
         Db.Require(rows.Count > 0, "Choose at least one entry.");
         Db.Require(rows.Count <= MaxRows, $"Choose up to {MaxRows} entries at a time.");
+        foreach (var r in rows) Db.Seen(r.Version); // here and not in the routes, so that no way of deciding can leave it out
         var why = step is "reject" or "reopen" ? Db.Reason(reason) : "";
         var ids = rows.Select(r => r.Id).Distinct().ToList();
         await using var tx = await db.BeginAsync();
         var settings = await db.SettingsAsync();
         var found = await db.Records.Where(r => ids.Contains(r.Id)).ToDictionaryAsync(r => r.Id);
         Db.Require(found.Count == ids.Count, "One of the entries was deleted. Reload the list and choose again.");
-        if (rows.Any(r => r.Version is { } v && v != found[r.Id].RowVersion)) throw new DbUpdateConcurrencyException();
+        if (rows.Any(r => r.Version != found[r.Id].RowVersion)) throw new DbUpdateConcurrencyException();
 
         var now = DateTimeOffset.UtcNow;
         foreach (var r in ids.Select(id => found[id]))
@@ -74,6 +75,7 @@ public sealed class ReviewService(AppDbContext db, ITenantContext tenant)
     /// <summary>One entry; an approval goes one step further from where the entry is.</summary>
     public async Task<Record> DecideOneAsync(string step, Guid id, uint? version, string? reason)
     {
+        Db.Seen(version);
         if (step == "approve")
         {
             var status = (await db.Records.GetAsync(id)).Status;

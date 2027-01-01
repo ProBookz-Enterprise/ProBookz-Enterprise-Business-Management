@@ -106,7 +106,7 @@ public class MoneySafetyTests(AppFixture app)
         await c.Ok("POST", "/bulk-entry", new[] { Row(customer) });
         var id = Id((await Records(c)).Single());
         await AppFixture.Sql(app.AdminDb, $"UPDATE records SET cus_discount = 120, vat_amount = -1 WHERE id = '{id}'"); // as P02 allowed
-        await c.Ok("POST", $"/records/{id}/approve");
+        await c.Ok("POST", $"/records/{id}/approve", await c.Seen($"/records/{id}/approve"));
         await c.Ok("PUT", "/records/" + id, Edit(customer, charge: 110, discount: 120, vat: -1));
         await c.Ok("PUT", "/records/" + id, Edit(customer, charge: 120, discount: 20, vat: 5));
         Assert.Equal(105, await Owes(c, customer));
@@ -289,10 +289,10 @@ public class MoneySafetyTests(AppFixture app)
         var row = Id((await Records(c))[0]);
         await Refused(c, "PUT", "/records/" + row, Edit(customer, charge: 250), over);
         await c.Ok("PUT", "/records/" + row, Edit(customer, charge: 150));
-        await c.Ok("POST", $"/records/{row}/reject", new { reason = "Wrong price" });
+        await c.Ok("POST", $"/records/{row}/reject", await c.Seen($"/records/{row}/reject", new { reason = "Wrong price" }));
         var inv = await c.Create("/invoices", Doc(customer, service: 100, vat: false));
         await Refused(c, "PUT", "/invoices/" + inv, Doc(customer, service: 250, vat: false), over);
-        await Refused(c, "POST", $"/records/{row}/restore", null, over);
+        await Refused(c, "POST", $"/records/{row}/restore", await c.Seen($"/records/{row}/restore"), over);
         await c.Ok("PUT", "/customers/" + customer, cust(50)); // a lower limit does not stop a correction that lowers the debt
         await c.Ok("PUT", "/invoices/" + inv, Doc(customer, service: 90, vat: false));
         await c.Ok("POST", "/bulk-entry", new[] { Row(customer, charge: 0, discount: 10) }); // nor a discount
@@ -379,21 +379,21 @@ public class MoneySafetyTests(AppFixture app)
         var path = "/records/" + Id((await Records(c)).Single());
         var posted = await Books();
         Assert.Equal((1094.5m, -1000m), (await Owes(c, customer), await Bank()));
-        await c.Ok("POST", path + "/reject", new { reason = "Wrong customer" });
+        await c.Ok("POST", path + "/reject", await c.Seen(path + "/reject", new { reason = "Wrong customer" }));
         Assert.Equal(empty, await Books());
-        await Refused(c, "POST", path + "/reject", new { reason = "again" }, "already rejected");
-        await Refused(c, "POST", path + "/approve", null, "Nothing to approve");
+        await Refused(c, "POST", path + "/reject", await c.Seen(path + "/reject", new { reason = "again" }), "already rejected");
+        await Refused(c, "POST", path + "/approve", await c.Seen(path + "/approve"), "Nothing to approve");
         var rejected = (await Records(c)).Single(); // the evidence stays
         Assert.Equal(("Wrong customer", 1000m), (rejected.GetProperty("rejectReason").GetString(), Num(rejected, "amount")));
         Assert.NotEqual(JsonValueKind.Null, rejected.GetProperty("rejectedAt").ValueKind);
-        await c.Ok("POST", path + "/restore");
+        await c.Ok("POST", path + "/restore", await c.Seen(path + "/restore"));
         Assert.Equal(posted, await Books());
-        await Refused(c, "POST", path + "/restore", null, "Only a rejected entry");
+        await Refused(c, "POST", path + "/restore", await c.Seen(path + "/restore"), "Only a rejected entry");
 
         var inv = await c.Create("/invoices", Doc(customer, 500));
-        await c.Ok("POST", $"/invoices/{inv}/void", new { reason = "Wrong customer" });
+        await c.Ok("POST", $"/invoices/{inv}/void", await c.Seen($"/invoices/{inv}/void", new { reason = "Wrong customer" }));
         Assert.Equal(posted, await Books());
-        await Refused(c, "POST", $"/invoices/{inv}/void", null, "Already cancelled");
+        await Refused(c, "POST", $"/invoices/{inv}/void", await c.Seen($"/invoices/{inv}/void"), "Already cancelled");
         Assert.Equal(605m, Num((await c.Ok("GET", "/invoices/" + inv)).GetProperty("invoice"), "total")); // the document can still be opened
 
         // an adjustment counts only after the approval, and is taken back with an opposite one
@@ -401,9 +401,9 @@ public class MoneySafetyTests(AppFixture app)
         {
             var a = await c.Create("/adjustments", new { date = Today, accountType = "cashBook", accountId = book, amount, category = "Other", reason = "Test" });
             var before = await Bank();
-            await c.Ok("POST", $"/adjustments/{a}/approve", new { });
+            await c.Ok("POST", $"/adjustments/{a}/approve", await c.Seen($"/adjustments/{a}/approve", new { }));
             Assert.Equal(before + amount, await Bank());
-            await Refused(c, "POST", $"/adjustments/{a}/approve", new { }, "Already decided");
+            await Refused(c, "POST", $"/adjustments/{a}/approve", await c.Seen($"/adjustments/{a}/approve", new { }), "Already decided");
         }
         Assert.Equal(-1000m, await Bank());
     }
@@ -422,7 +422,7 @@ public class MoneySafetyTests(AppFixture app)
         await Refused(c, "POST", path, work("complete", day(-1)), "in the future");
         await c.Ok("POST", path, work("complete", day(5)));
         Assert.Equal(day(5), (await c.Ok("POST", path, work("complete"))).GetProperty("completedOn").GetString()); // a second click does not move the date
-        foreach (var _ in new[] { 1, 2 }) await c.Ok("POST", "/records/" + path[12..] + "/approve");
+        foreach (var _ in new[] { 1, 2 }) await c.Ok("POST", "/records/" + path[12..] + "/approve", await c.Seen("/records/" + path[12..] + "/approve"));
 
         var old = await c.Ok("GET", $"/reports/finance-check?from={day(40)}&to={day(20)}"); // the cutoff is before the work
         Assert.Equal((100m, 0m, 0m, 100m), (Num(old.GetProperty("income"), "byEntryDate"), Num(old.GetProperty("income"), "byEntryDateAtCutoff"), Num(old.GetProperty("income"), "byCompletionDate"), Num(old.GetProperty("income"), "notFinishedAtCutoff")));
@@ -430,7 +430,7 @@ public class MoneySafetyTests(AppFixture app)
         var later = await c.Ok("GET", $"/reports/finance-check?from={day(19)}&to={Today}");
         Assert.Equal((0m, 100m), (Num(later.GetProperty("income"), "byEntryDate"), Num(later.GetProperty("income"), "byCompletionDate")));
 
-        await c.Ok("POST", "/records/" + path[12..] + "/reject", new { reason = "Wrong price" });
+        await c.Ok("POST", "/records/" + path[12..] + "/reject", await c.Seen("/records/" + path[12..] + "/reject", new { reason = "Wrong price" }));
         await Refused(c, "POST", path, work("reopen"), "was rejected");
     }
 

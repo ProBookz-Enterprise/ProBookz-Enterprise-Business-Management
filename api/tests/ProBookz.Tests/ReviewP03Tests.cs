@@ -60,11 +60,12 @@ public class ReviewP03Tests(AppFixture app)
         Task access(string role, bool active = true) => owner.Ok("PUT", "/team/members/" + Id(member), new { role, active });
         var inv = await owner.Create("/invoices", Doc(customer, 100));
         var (managerOnly, forBoth) = (NewKey(), NewKey());
-        Assert.Equal(204, (await person.Call("POST", $"/invoices/{inv}/void", new { reason = "Wrong customer" }, managerOnly)).Status);
+        var cancel = await person.Seen($"/invoices/{inv}/void", new { reason = "Wrong customer" });
+        Assert.Equal(204, (await person.Call("POST", $"/invoices/{inv}/void", cancel, managerOnly)).Status);
         Assert.Equal(200, (await person.Call("POST", "/bulk-entry", new[] { Row(customer) }, forBoth)).Status);
 
         await access("staff");
-        Assert.Equal(403, (await person.Call("POST", $"/invoices/{inv}/void", new { reason = "Wrong customer" }, managerOnly)).Status);
+        Assert.Equal(403, (await person.Call("POST", $"/invoices/{inv}/void", cancel, managerOnly)).Status);
         // allowed to both roles, but the stored answer was made for a manager
         var (status, body) = await person.Call("POST", "/bulk-entry", new[] { Row(customer) }, forBoth);
         Assert.Equal((409, "access_changed"), (status, body.TryGetProperty("code", out var code) ? code.GetString() : ""));
@@ -262,7 +263,7 @@ public class ReviewP03Tests(AppFixture app)
         var lines = (await c.Ok("GET", "/invoices/" + inv)).GetProperty("records").EnumerateArray().ToDictionary(r => (int)Num(r, "serviceCharge"), Id);
         await c.Ok("POST", "/work-items/" + lines[100], new { action = "complete", completedOn = day(38) });
         await c.Ok("POST", "/work-items/" + lines[50], new { action = "complete", completedOn = day(5) });
-        foreach (var _ in new[] { 1, 2 }) await c.Ok("POST", $"/records/{lines[100]}/approve");
+        foreach (var _ in new[] { 1, 2 }) await c.Ok("POST", $"/records/{lines[100]}/approve", await c.Seen($"/records/{lines[100]}/approve"));
         async Task<JsonElement> check(int from, int to) => await c.Ok("GET", $"/reports/finance-check?from={day(from)}&to={day(to)}");
         string figures(JsonElement e) => e.GetProperty("accounts") + " " + e.GetProperty("income");
 
@@ -272,7 +273,7 @@ public class ReviewP03Tests(AppFixture app)
         Assert.Contains("Provisional", before.GetProperty("basis").GetString());
 
         // rejected today: it leaves the old period as well (which one is right is PB-Q13; no policy is approved), and the answer names it
-        await c.Ok("POST", $"/records/{lines[30]}/reject", new { reason = "Not ordered" });
+        await c.Ok("POST", $"/records/{lines[30]}/reject", await c.Seen($"/records/{lines[30]}/reject", new { reason = "Not ordered" }));
         var after = await check(45, 30);
         Assert.Equal((180m, 150m), (Num(before.GetProperty("accounts")[0], "closing"), Num(after.GetProperty("accounts")[0], "closing")));
         Assert.Contains(after.GetProperty("lateChanges").EnumerateArray(), x => x.GetProperty("what").GetString() == "rejected" && x.GetProperty("changedOn").GetString() == day(0));

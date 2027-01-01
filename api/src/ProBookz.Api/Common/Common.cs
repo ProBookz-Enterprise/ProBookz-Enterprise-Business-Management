@@ -122,6 +122,13 @@ public static class Db
         if (version is { } v && v != row.RowVersion) throw new DbUpdateConcurrencyException();
     }
 
+    /// <summary>
+    /// A decision about somebody's entry (approve, reject, reopen, restore, delete, cancel) is refused when it does not say which version the person saw.
+    /// Without this a second click, or a list from an hour ago, would decide about figures that nobody looked at (GAP-012, GAP-014).
+    /// </summary>
+    public static uint Seen(uint? version) =>
+        version ?? throw new BusinessRuleException("The request does not say which version was on the screen. Reload the page, look at it again and then decide.", "version_missing");
+
     public static string NewStatus(TenantSettings s) => s.Approvals ? RecordStatus.Pending : RecordStatus.CfoApproved;
 
     /// <summary>A reason that somebody can read later.</summary>

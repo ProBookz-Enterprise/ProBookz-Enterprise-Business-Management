@@ -99,14 +99,14 @@ figures as expected values (e.g. Al Noor 1,992.50; Amer payable 2,200; ADCB Visa
 - `Ledger.Effect(record)` is the only place that turns an entry into effects; balances, invoices, reports and the finance check use the same functions.
 - `EntryRules` (pure) says which amounts an entry may hold; `EntryGuard` applies it in SaveChanges, `CreditService` checks hold and limit under a lock on the customer.
 - `SaveOnceFilter` keeps key, data and answer in one transaction. A new route group that saves money needs `.SaveOnce()`; `MapCrud` lists have it. It checks the roles and plan of the endpoint before it gives a stored answer.
-- Entities with money implement `IVersioned` (PostgreSQL `xmin`); edits may send the version they were based on.
+- Entities with money implement `IVersioned` (PostgreSQL `xmin`); edits may send the version they were based on, decisions must (`Db.Seen`).
 - `Db.LockBusinessAsync` makes settings, account lists (`LockAccounts` in `MapCrud`) and opening balances wait for each other. Take it before reading. Order of locks: business, then customer, then number series.
 - A settings revision holds from and to of each field. `SettingsService` applies it only while "from" is still the present value.
 - `Record.Approve/Reject/Restore` are the only state changes of an entry, with person and time.
 
 ## Sales and approvals (P04)
 
-- `ApprovalRules` (pure) says which changes break an approval and what is locked; `EntryGuard` applies it in SaveChanges, so no route can skip it. `ReviewService` is the only way to decide many rows and takes ids with versions.
+- `ApprovalRules` (pure) says which changes break an approval and what is locked; `EntryGuard` applies it in SaveChanges, so no route can skip it. `ReviewService` is the only way to approve, reject or reopen, for one row and for many, and refuses a row without its version.
 - `BulkService` checks and saves with the same code: the preview runs it without saving. One batch is one transaction. A row of a file that can't be matched is sent as `unknown` and is an error of that row.
 - `InvoiceService` writes an `InvoiceVersion` before each edit. A trigger refuses every change of a version and deleting a batch.
 - `CreditService` holds the thresholds and who may pass them. The answer has a `code` (`credit_block`, `credit_hold`, `total_changed`), so that the web app can offer the next step.

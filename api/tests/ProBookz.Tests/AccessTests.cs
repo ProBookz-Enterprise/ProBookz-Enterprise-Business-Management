@@ -404,36 +404,36 @@ public class AccessTests(AppFixture app)
         var id = await Entry(); var path = "/records/" + id;
         Assert.Equal(200, await staff.Status("PUT", path, Edit(21)));
 
-        Assert.Equal(200, await manager.Status("POST", path + "/approve"));
+        Assert.Equal(200, await manager.Status("POST", path + "/approve", await manager.Seen(path + "/approve")));
         Assert.Equal(400, await staff.Status("PUT", path, Edit(22)));
         Assert.Equal(400, await accountant.Status("PUT", path, Edit(22)));
         Assert.Equal(200, await manager.Status("PUT", path, Edit(23)));
         Assert.Equal("pending 23", await State(id)); // the approval was for 21, not for 23
 
-        Assert.Equal(200, await manager.Status("POST", path + "/approve"));
-        Assert.Equal(200, await cfo.Status("POST", path + "/approve"));
+        Assert.Equal(200, await manager.Status("POST", path + "/approve", await manager.Seen(path + "/approve")));
+        Assert.Equal(200, await cfo.Status("POST", path + "/approve", await cfo.Seen(path + "/approve")));
         foreach (var c in new[] { staff, accountant, manager, cfo, owner }) Assert.Equal(400, await c.Status("PUT", path, Edit(24)));
         Assert.Equal(403, await pro.Status("PUT", path, Edit(24)));
-        Assert.Equal(400, await manager.Status("POST", path + "/reject", new { reason = "Wrong price" }));
-        Assert.Equal(400, await manager.Status("POST", path + "/restore"));
-        foreach (var c in new[] { manager, owner }) Assert.Equal(400, await c.Status("DELETE", path, new { reason = "Wrong price" }));
+        Assert.Equal(400, await manager.Status("POST", path + "/reject", await manager.Seen(path + "/reject", new { reason = "Wrong price" })));
+        Assert.Equal(400, await manager.Status("POST", path + "/restore", await manager.Seen(path + "/restore")));
+        foreach (var c in new[] { manager, owner }) Assert.Equal(400, await c.Status("DELETE", path, await c.Seen(path, new { reason = "Wrong price" })));
         Assert.Equal("cfo_approved 23", await State(id));
-        Assert.Equal(403, await staff.Status("POST", path + "/reopen", new { reason = "Wrong price" }));
-        Assert.Equal(400, await manager.Status("POST", path + "/reopen", new { reason = "Wrong price" }));
-        Assert.Equal(400, await cfo.Status("POST", path + "/reopen", new { reason = " " }));
-        Assert.Equal(200, await cfo.Status("POST", path + "/reopen", new { reason = "Wrong price" }));
+        Assert.Equal(403, await staff.Status("POST", path + "/reopen", await staff.Seen(path + "/reopen", new { reason = "Wrong price" })));
+        Assert.Equal(400, await manager.Status("POST", path + "/reopen", await manager.Seen(path + "/reopen", new { reason = "Wrong price" })));
+        Assert.Equal(400, await cfo.Status("POST", path + "/reopen", await cfo.Seen(path + "/reopen", new { reason = " " })));
+        Assert.Equal(200, await cfo.Status("POST", path + "/reopen", await cfo.Seen(path + "/reopen", new { reason = "Wrong price" })));
         Assert.Equal(200, await staff.Status("PUT", path, Edit(25)));
         Assert.Equal("pending 25", await State(id));
 
         // an invoice is protected by its approved entries; finishing the work stays possible
         var inv = await staff.Create("/invoices", Invoice(cust));
         var work = (await owner.Ok("GET", "/invoices/" + inv)).GetProperty("records")[0].GetProperty("id").GetGuid();
-        await owner.Ok("POST", $"/records/{work}/approve"); await owner.Ok("POST", $"/records/{work}/approve");
+        await owner.Ok("POST", $"/records/{work}/approve", await owner.Seen($"/records/{work}/approve")); await owner.Ok("POST", $"/records/{work}/approve", await owner.Seen($"/records/{work}/approve"));
         Assert.Equal(400, await staff.Status("PUT", "/invoices/" + inv, Invoice(cust)));
-        Assert.Equal(400, await manager.Status("POST", $"/invoices/{inv}/void", new { reason = "Wrong customer" }));
+        Assert.Equal(400, await manager.Status("POST", $"/invoices/{inv}/void", await manager.Seen($"/invoices/{inv}/void", new { reason = "Wrong customer" })));
         Assert.Equal(400, await pro.Status("POST", "/work-items/" + work, new { agentCommission = 5, agentFee = 0, action = "save" }));
         Assert.Equal(200, await pro.Status("POST", "/work-items/" + work, new { agentCommission = 0, agentFee = 0, action = "complete" }));
-        Assert.Equal(204, await owner.Status("POST", $"/invoices/{inv}/void", new { reason = "Wrong customer" }));
+        Assert.Equal(204, await owner.Status("POST", $"/invoices/{inv}/void", await owner.Seen($"/invoices/{inv}/void", new { reason = "Wrong customer" })));
 
         // without approvals every new entry is final at once, so the rule must not stop daily work
         Assert.Equal(200, await Approvals(cfo, false));
