@@ -28,7 +28,8 @@ probookz-saas/
     tests/ProBookz.Tests/        xUnit: ledger maths, access, business separation, row security
   web/                           React app (Vite)
     src/pages/                   screens, one file per area
-    src/nav.ts, Palette.tsx      menu, page rules, search and New
+    src/nav.ts, Palette.tsx      menu (eight business groups), page rules, search and New
+    src/styles.css, icons.tsx    colours, spacing, tables, forms, print; the icons of the menu
     src/i18n.ts, locales/        texts, numbers and dates
     src/ui.tsx, lib.tsx, api.ts  tables, forms, hooks, API client
   docs/

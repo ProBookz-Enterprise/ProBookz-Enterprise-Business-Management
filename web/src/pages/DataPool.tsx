@@ -6,7 +6,7 @@ import { t } from "../i18n";
 import type { Key } from "../locales/en";
 import { FINANCE, MANAGERS, act, fmtDT, live, money, nameIn, num, r2, setQuery, toastErr, toastOk, todayStr, useApi, useAuth, useLookups, useRoute, type Lookups } from "../lib";
 import { APPROVERS } from "../nav";
-import { Badge, Card, D, ErrorBox, Money, Page, RangeFilter, Table, useRange } from "../ui";
+import { Badge, Card, ClearFilters, D, ErrorBox, Money, Page, RangeFilter, Table, useRange } from "../ui";
 import { RuleNote, useRuleAnswer } from "./Rules";
 import { differs, ruled, useEmployees, type RecordRow } from "./Sales";
 
@@ -97,7 +97,8 @@ export function DataPool() {
               <option value="">{t("pool.anyStatus")}</option><option value="waiting">{t("pool.waiting")}</option><option value="pending">{t("pool.pending")}</option><option value="manager_approved">{t("pool.managerOk")}</option><option value="cfo_approved">{t("pool.approved")}</option><option value="rejected">{t("pool.rejected")}</option>
             </select>
             <select aria-label={t("pool.anyKind")} value={f.kind ?? ""} onChange={(e) => change({ kind: e.target.value })}><option value="">{t("pool.anyKind")}</option><option value="entry">{t("pool.kindEntry")}</option><option value="invoice_line">{t("pool.kindInvoice")}</option></select>
-            <input placeholder={t("search.button")} aria-label={t("search.button")} defaultValue={f.q ?? ""} key={f.q ?? ""} onKeyDown={(e) => e.key === "Enter" && change({ q: (e.target as HTMLInputElement).value })} />
+            <input type="search" title={t("ui.enterSearch")} placeholder={t("search.button")} aria-label={t("search.button")} defaultValue={f.q ?? ""} key={f.q ?? ""} onKeyDown={(e) => e.key === "Enter" && change({ q: (e.target as HTMLInputElement).value })} />
+            <ClearFilters keys={["customer", "agent", "staff", "cashBook", "status", "kind", "q", "page"]} />
           </RangeFilter>
         </div>
         {f.batch && <p className="note">{t("pool.batch")} <button className="lnk" onClick={() => change({ batch: null })}>{t("pool.noBatch")}</button></p>}
@@ -121,7 +122,7 @@ export function DataPool() {
           ...(can(...FINANCE) ? [{ h: t("pool.profit"), r: true, c: (r: RecordRow) => <Money v={r.profit ?? 0} /> }] : []),
           { h: t("pool.status"), c: (r) => <><Badge text={t(r.status === "cfo_approved" ? "pool.approved" : r.status === "manager_approved" ? "pool.managerOk" : r.status === "rejected" ? "pool.rejected" : "pool.pending")} tone={r.status === "cfo_approved" ? "green" : r.status === "rejected" ? "red" : "amber"} />{r.status === "rejected" && r.rejectReason && <div className="small muted">{r.rejectReason}</div>}</> },
           { h: "", c: (r) => (
-            <span className="row">
+            <span className="row actions">
               {mayChange(r) && <button className="lnk" onClick={() => { setEdit(r); window.scrollTo(0, 0); }}>{t("pool.edit")}</button>}
               {mgr && (r.status === "pending" || (r.status === "manager_approved" && approver)) && <button className="lnk" onClick={() => approve(r)}>{t("pool.approve")}</button>}
               {approvals && (r.status === "cfo_approved" ? approver : r.status === "manager_approved" && mgr) && <button className="lnk" onClick={() => one(r, "reopen")}>{t("pool.reopen")}</button>}

@@ -4,13 +4,13 @@ import { api, qs } from "./api";
 import { t } from "./i18n";
 import { go, useAuth } from "./lib";
 import type { Key } from "./locales/en";
-import { NEW_ITEMS, menuFor } from "./nav";
+import { MENU, NEW_ITEMS } from "./nav";
 
 interface Hit { group: string; title: string; detail: string; link: string }
 interface Option { group: string; title: string; detail: string; link: string }
 
 export function Palette({ mode, onClose }: { mode: "search" | "new"; onClose: () => void }) {
-  const { allows, role } = useAuth();
+  const { allows } = useAuth();
   const dialog = useRef<HTMLDialogElement>(null);
   const [q, setQ] = useState("");
   const [found, setFound] = useState<{ q: string; hits: Hit[]; error?: string } | null>(null);
@@ -37,12 +37,12 @@ export function Palette({ mode, onClose }: { mode: "search" | "new"; onClose: ()
   const options = useMemo<Option[]>(() => {
     if (mode === "new") return NEW_ITEMS.filter(allows).map((i) => ({ group: "", title: t(i.label), detail: "", link: i.to }));
     if (text.length < 2) return [];
-    const pages = (role ? menuFor(role) : []).flatMap(([group, items]) => items.filter(allows).map((i) => ({ group: t("search.pages"), title: t(i.label), detail: group ? t(group) : "", link: i.to })))
+    const pages = MENU.flatMap((g) => g.items.filter(allows).map((i) => ({ group: t("search.pages"), title: t(i.label), detail: g.label ? t(g.label) : "", link: i.to })))
       .filter((p) => p.title.toLowerCase().includes(text.toLowerCase())).slice(0, 5);
     // results of an older text are never shown under a newer one
     const hits = found?.q === text ? found.hits.map((h) => ({ ...h, group: t(`search.${h.group}` as Key) })) : [];
     return [...hits, ...pages];
-  }, [mode, text, found, allows, role]);
+  }, [mode, text, found, allows]);
   useEffect(() => setAt(0), [text]);
 
   const open = (o: Option | undefined) => { if (o) { onClose(); go(o.link); } };

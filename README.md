@@ -308,3 +308,11 @@ Owner decision (same as probookz.net migration 042): when the agent pays the gov
 - **Invoices** keep every earlier version. A rejected line stays on the document, struck through and not charged.
 - **Data pool**: 100 rows a page, totals for all rows found, 3 months, 12 months and all, entry date and job date, history of each entry.
 - **Not decided yet**: who approves, two people or one, credit thresholds and overrides (PB-Q14 to Q19, Q57, Q60, Q61). The above are provisional.
+
+## 17. P04.1 changes (screens only)
+
+- **Nothing to upgrade**: no change to the API, the database, calculations, roles or packages. Only the web app changed.
+- **Menu**: the dashboard and eight business groups. A group without a page for the role or plan is not shown. The same pages, rules and addresses as before; old links still work. Each page has one place, in `MENU` in `web/src/nav.ts`; a new page needs a line there.
+- **The role** next to the name is the role of the signed-in person in this business. It can't be switched.
+- **Colours, spacing and sizes** are variables at the top of `web/src/styles.css`. Use logical properties (`margin-inline-start`, not `margin-left`), so that right-to-left keeps working.
+- **Languages**: English only. Arabic waits for the customer's answer (PB-Q49); right-to-left was checked with the test language `?lang=x-rtl`.

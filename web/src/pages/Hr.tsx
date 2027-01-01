@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, download } from "../api";
+import { t } from "../i18n";
 import { FINANCE, MANAGERS, act, daysUntil, fmtDate, go, monthLabel, money, nameIn, num, setQuery, thisMonth, todayStr, toastErr, useApi, useAuth, useLookups, useRoute } from "../lib";
 import { Badge, Card, ConfirmButton, D, ErrorBox, Loading, Money, Page, Stat, Table, Tabs, sum } from "../ui";
 
@@ -225,7 +226,7 @@ export function PayrollRunPage({ id }: { id: string }) {
           </span> },
         ]} />
         {!draft && <div className="row noprint" style={{ marginTop: 10 }}>
-          <select value={from} onChange={(e) => setFrom(e.target.value)}><option value="">Pay from…</option>{banks.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
+          <select aria-label={t("ui.payFrom")} value={from} onChange={(e) => setFrom(e.target.value)}><option value="">Pay from…</option>{banks.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
           <button className="btn sm" disabled={!from} onClick={() => act(async () => { const r = await api.post<{ paid: number }>(`/payroll/${id}/pay-all`, { from }); alert(`${r.paid} salaries paid.`); }).then(reload)}>Pay all unpaid</button>
           <span className="muted small">Each salary is saved as an expense (advance recovery reduces the staff advance).</span>
         </div>}

@@ -5,7 +5,7 @@ import { ask, mayPass } from "../ask";
 import { t } from "../i18n";
 import type { Key } from "../locales/en";
 import { MANAGERS, act, fmtDT, live, money, num, serviceNames, setQuery, toastErr, toastOk, todayStr, useApi, useAuth, useLookups, useRoute, type Lookups } from "../lib";
-import { Badge, Card, ErrorBox, Loading, Page, Table, Tabs } from "../ui";
+import { Badge, Card, ErrorBox, Facts, Loading, Page, Table, Tabs } from "../ui";
 import { parseTable } from "./Opening";
 import { useRuleAnswer } from "./Rules";
 import { differs, ruled, useEmployees, type Employee } from "./Sales";
@@ -87,7 +87,7 @@ function Entry() {
   /** results by row key, so they stay with their row when others are removed */
   const [found, setFound] = useState<Map<number, Result>>(new Map());
   const [busy, setBusy] = useState(false);
-  const table = useRef<HTMLTableElement>(null);
+  const table = useRef<HTMLTableElement>(null), lastBad = useRef(-1);
   useEffect(() => { kept = { tenant, rows, file }; }, [tenant, rows, file]);
   const rowsNow = useRef(rows); rowsNow.current = rows;
 
@@ -203,7 +203,15 @@ function Entry() {
   };
 
   const typed = rows.filter(filled).length;
+  const bad = rows.flatMap((r, i) => (["error", "repeat"].includes(found.get(r.key)?.state ?? "") || Object.keys(r.unknown).length ? [i] : []));
+  /** Goes to the next row with a problem, and starts again at the first one. */
+  const nextBad = () => {
+    const at = Number(document.activeElement?.closest("tr[data-i]")?.getAttribute("data-i") ?? lastBad.current), i = bad.find((x) => x > at) ?? bad[0];
+    lastBad.current = i; focus(i, "customerId");
+  };
   return (
+    <>
+    <Facts items={[[t("bulk.factRows"), typed], [t("bulk.factCheck"), preview ? t("bulk.factChecked", { good: preview.totals.good, wrong: preview.totals.errors + preview.totals.repeats }) : t("bulk.factNotChecked")], [t("bulk.factSource"), file?.name ?? t("bulk.factTyped")]]} />
     <Card title={t("bulk.title")} actions={<>
       <button className="btn2" onClick={template}>{t("bulk.template")}</button>
       <label className="btn2 file">{t("bulk.import")}<input type="file" accept=".csv,.txt,text/csv" onChange={(e) => { const f = e.target.files?.[0]; if (f) void importFile(f).catch(toastErr); e.target.value = ""; }} /></label>
@@ -214,7 +222,7 @@ function Entry() {
       {file && <p className="note">{t("bulk.fromFile", { name: file.name })} <button className="lnk red" onClick={() => setFile(null)}>{t("bulk.forgetFile")}</button></p>}
       {auto && !locked && <label>{t("rule.bulkReason")}<input value={reason} onChange={(e) => setReason(e.target.value)} /></label>}
       {preview && <Summary p={preview} busy={busy} saveGood={() => save(true)} />}
-      <div className="table-wrap" onPaste={paste} onKeyDown={keys}>
+      <div className="table-wrap sheet" onPaste={paste} onKeyDown={keys}>
         <table className="lines bulk" ref={table}>
           <thead><tr><th>#</th>{FIELDS.filter(([f]) => f !== "beneficiaryId" || withEmployee).map(([f]) => <th key={f}>{label(f)}</th>)}{auto && <th>{t("rule.byRule")}</th>}<th>{t("bulk.result")}</th><th></th></tr></thead>
           <tbody>{rows.map((r, i) => <Row key={r.key} i={i} r={r} lk={lk} employees={employees} withEmployee={withEmployee} locked={locked} auto={auto} result={found.get(r.key)} edit={edit} remove={remove} />)}</tbody>
@@ -225,9 +233,11 @@ function Entry() {
         <button className="btn2 sm" onClick={() => setAll([...rows, ...blanks(5, rows[0]?.date)])}>{t("bulk.add5")}</button>
         <button className="btn2 sm" onClick={() => setAll([...rows, ...blanks(50, rows[0]?.date)])}>{t("bulk.add50")}</button>
         <button className="lnk red" onClick={async () => { if (!typed || (await ask({ title: t("bulk.clear"), text: t("bulk.clearAsk", { n: typed }), ok: t("bulk.clear") })) !== null) { replace(blanks(8)); setFile(null); } }}>{t("bulk.clear")}</button>
+        {bad.length > 0 && <button className="btn2 sm" onClick={nextBad}>{t("bulk.nextBad", { n: bad.length })}</button>}
         <span className="muted small">{t("bulk.typed", { n: typed })} {t("bulk.keys")}</span>
       </div>
     </Card>
+    </>
   );
 }
 

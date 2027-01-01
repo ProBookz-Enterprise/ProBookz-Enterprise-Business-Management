@@ -4,6 +4,8 @@ export const en = {
   "app.loading": "Loading ProBookz…",
   "app.skip": "Skip to the content",
   "app.menu": "Menu",
+  "app.edition": "Enterprise",
+  "app.plan": "{plan} plan",
   "app.signOut": "Sign out",
   "app.account": "My account",
   "app.business": "Business",
@@ -34,7 +36,9 @@ export const en = {
   "err.download": "Download failed.",
   "err.status": "Request failed ({status}).",
 
-  "nav.daily": "Daily work", "nav.sales": "Sales", "nav.money": "Money", "nav.reports": "Reports", "nav.documents": "Documents", "nav.office": "Office", "nav.hr": "HR", "nav.setup": "Setup", "nav.platform": "ProBookz",
+  "nav.workspace": "Workspace", "nav.modules": "Business modules", "nav.platform": "ProBookz", "nav.path": "Where you are",
+  "nav.g.sales": "Sales & CRM", "nav.g.service": "Service Operations", "nav.g.finance": "Financial Management", "nav.g.accounting": "Accounting & VAT",
+  "nav.g.documents": "Document Management", "nav.g.hr": "HR & Administration", "nav.g.customer": "Customer Experience", "nav.g.business": "Business Management",
   "nav.dashboard": "Dashboard", "nav.quick": "Quick entry", "nav.bulk": "Bulk entry", "nav.work": "Work items", "nav.dataPool": "Data pool", "nav.enquiries": "Enquiries",
   "nav.invoices": "Invoices", "nav.quotations": "Quotations", "nav.customers": "Customers", "nav.receivables": "Receivables",
   "nav.payments": "Payments", "nav.expenses": "Expenses", "nav.cashBooks": "Cash & bank", "nav.adjustments": "Reconcile & adjust", "nav.cards": "Credit cards", "nav.loans": "Loans", "nav.bank": "Bank statement",
@@ -42,8 +46,21 @@ export const en = {
   "nav.companies": "Companies", "nav.employees": "Employees", "nav.tracker": "Document tracker",
   "nav.officeAdmin": "Office admin", "nav.reminders": "My reminders", "nav.staffReminders": "Staff reminders", "nav.hub": "Services hub", "nav.contacts": "Vendors & contacts",
   "nav.hrPayroll": "HR & payroll", "nav.departments": "Departments",
-  "nav.agentSetup": "Service agents", "nav.cashBookSetup": "Cash books & cards", "nav.packages": "Packages", "nav.partnerSetup": "Partners", "nav.commissionGroups": "Commission groups",
+  "nav.agentSetup": "Agent list", "nav.cashBookSetup": "Cash books & cards", "nav.packages": "Packages", "nav.partnerSetup": "Partner list", "nav.commissionGroups": "Commission groups",
   "nav.settings": "Settings", "nav.team": "Users & roles", "nav.audit": "Audit log", "nav.backup": "Backup", "nav.superAdmin": "Super admin",
+
+  "about.customers": "Balances, credit limits and statements of your customers.", "about.invoices": "Issued invoices with their payment and work status.", "about.quotations": "Offers to customers. A quotation changes no balance until it is converted.",
+  "about.customerGroups": "Groups of customers that share prices.", "about.representatives": "People who act for companies or bring customers.",
+  "about.quick": "Save one job with its payment in one step.", "about.bulk": "Type, paste or import many jobs, check them, then save.", "about.work": "Jobs to finish, with their due and expiry dates.", "about.dataPool": "Every saved entry: find, correct, approve or reject.",
+  "about.packages": "Services that are sold together.", "about.services": "The names used for services, with other spellings.", "about.rules": "Prices, commission and fees that are filled in by rule.",
+  "about.payments": "Money received from and paid to customers, agents and others.", "about.receivables": "Unpaid balances by age.", "about.expenses": "What the business spends, by category.", "about.cashBooks": "Balances and movements of cash and bank accounts.",
+  "about.adjustments": "Compare a counted balance with the books and correct it.", "about.cards": "Used and available amounts, and card due dates.", "about.loans": "Loans with what is left to pay.", "about.bank": "Import a bank statement and compare it with the books.", "about.cashBookSetup": "The accounts and cards that can be chosen in entries.",
+  "about.pl": "Income, costs and result of a period.", "about.vat": "VAT of a quarter, worked out from the entries.", "about.agents": "What we owe each agent and what each agent owes us.", "about.staffReport": "Work done by each staff member.", "about.commission": "Commission for staff and PROs who bring customers.", "about.opening": "Balances on the first day in ProBookz.",
+  "about.companies": "Companies of your customers and their documents.", "about.employees": "Employees of those companies and their documents.", "about.tracker": "Papers and passports that are with us.", "about.expiry": "Documents that expire soon or have expired.",
+  "about.hrPayroll": "Your own staff: leave, attendance and salaries.", "about.departments": "Departments and their heads.", "about.officeAdmin": "Licences, rent, bills and cheques of your office.", "about.reminders": "Your own list of things to remember.", "about.staffReminders": "Messages to staff with a due date.",
+  "about.enquiries": "People who asked for a service, and the next step.", "about.hub": "Government and other services: fees, time and papers needed.", "about.contacts": "Suppliers, service providers and specialists.",
+  "about.partners": "Capital, share and drawings of each partner.", "about.partnerSetup": "Names and shares of the partners.", "about.agentSetup": "Agents that can be chosen in entries.", "about.commissionGroups": "Who earns commission, for which customers.",
+  "about.settings": "Business details, VAT, documents and approvals.", "about.team": "Who can sign in, and with which role.", "about.audit": "Who changed what, and when.", "about.backup": "Download a copy of your data.",
 
   "new.button": "New",
   "new.title": "Add something new",
@@ -70,17 +87,19 @@ export const en = {
   "auth.newPasswordTitle": "Set a new password", "auth.backToSignIn": "Back to sign in", "auth.for": "For {name} ({email})",
   "auth.newPassword": "New password (8+ characters)", "auth.again": "Type it again", "auth.saveSignIn": "Save and sign in", "auth.notSame": "The two passwords are not the same.",
 
-  "dash.title": "Dashboard", "dash.hello": "Good day, {business}",
+  "dash.title": "Dashboard", "dash.overview": "Business overview · {date}", "dash.tasks": "Frequent tasks", "dash.tasksFor": "For your role: {role}",
   "dash.quick": "+ Quick entry", "dash.newInvoice": "New invoice", "dash.newQuotation": "New quotation",
   "dash.sales": "Today's sales", "dash.entries": "{n} entries", "dash.entries_one": "{n} entry", "dash.profit": "Today's profit", "dash.collected": "Collected today", "dash.owe": "Customers owe",
   "dash.monthNet": "This month net", "dash.monthSub": "Profit {profit} · expenses {expenses}",
   "dash.pending": "Pending work", "dash.overdue": "{n} overdue", "dash.noneOverdue": "none overdue", "dash.openWork": "Open the work list", "dash.waiting": "Waiting approval", "dash.review": "Review",
-  "dash.alerts": "Alerts", "dash.clear": "All clear.", "dash.urgent": "Urgent", "dash.soon": "Soon", "dash.info": "Info",
+  "dash.alerts": "Needs attention", "dash.clear": "All clear.", "dash.urgent": "Urgent", "dash.soon": "Soon", "dash.info": "Info",
   "dash.week": "Last 7 days", "dash.bar": "{date}: sales {sales}", "dash.barProfit": "{date}: sales {sales}, profit {profit}",
   "dash.account": "Account", "dash.balance": "Balance", "dash.card": "Card", "dash.owed": "Owed", "dash.available": "Available", "dash.due": "Due", "dash.dueBy": "{amount} by {date}",
   "dash.reminders": "Reminders", "dash.date": "Date", "dash.type": "Type", "dash.reminder": "Reminder", "dash.amount": "Amount", "dash.all": "All",
 
-  "ui.loading": "Loading…", "ui.empty": "Nothing here yet.", "ui.total": "Total", "ui.from": "From", "ui.to": "To", "ui.lookback": "Provisional view of an earlier period, worked out from the entries as they are today. Later changes, rejections and deletions are included. Not a certified account.", "ui.choose": "Choose…",
+  "cust.new": "New customer", "cust.group": "Group", "cust.invoices": "Invoices", "cust.work": "Work items", "cust.entries": "Entries", "cust.dueNow": "Balance due now", "cust.opening": "Opening balance of the period", "cust.closing": "Closing balance of the period", "cust.openBills": "Unpaid bills",
+
+  "ui.loading": "Loading…", "ui.empty": "Nothing here yet.", "ui.total": "Total", "ui.from": "From", "ui.to": "To", "ui.lookback": "Provisional view of an earlier period, worked out from the entries as they are today. Later changes, rejections and deletions are included. Not a certified account.", "ui.choose": "Choose…", "ui.clearFilters": "Clear filters", "ui.role": "Role", "ui.type": "Type", "ui.account": "Account", "ui.days": "Number of days", "ui.file": "Choose a file", "ui.payFrom": "Pay from", "ui.payInto": "Paid into", "ui.required": "Required", "ui.enterSearch": "Type and press Enter",
   "ui.save": "Save", "ui.saving": "Saving…", "ui.cancel": "Cancel", "ui.dismiss": "Dismiss",
 
   "nav.representatives": "PRO & referrers", "nav.customerGroups": "Customer groups", "nav.services": "Service list", "nav.rules": "Service rules", "nav.opening": "Opening balances",
@@ -135,6 +154,7 @@ export const en = {
 
   "quick.loss": "This job loses money", "quick.discount": "The discount is more than the service charge, so this can't be saved. Lower the discount.", "quick.negative": "An amount can't be negative. To take a job back, reject it in the data pool.",
 
+  "bulk.factRows": "Filled rows", "bulk.factCheck": "Check", "bulk.factNotChecked": "Not checked", "bulk.factChecked": "{good} good, {wrong} to look at", "bulk.factSource": "Source", "bulk.factTyped": "Typed or pasted", "bulk.nextBad": "Next problem ({n})",
   "bulk.tabEntry": "Enter rows", "bulk.tabSaved": "Saved batches", "bulk.title": "Many jobs without an invoice", "bulk.help": "Type rows, paste a block from Excel into a cell, or import a CSV file. Empty rows are skipped. A row with even one field filled must be completed or removed. Nothing is saved before you press Save all.",
   "bulk.date": "Date", "bulk.customerId": "Customer", "bulk.application": "Service", "bulk.applicationNo": "App. no", "bulk.amount": "Govt fee", "bulk.cashBookId": "Paid from", "bulk.agentId": "Agent", "bulk.serviceCharge": "Service ch.", "bulk.cusDiscount": "Discount",
   "bulk.agentCommission": "Comm.", "bulk.agentFee": "Agent fee", "bulk.staffId": "Staff", "bulk.vat": "VAT", "bulk.beneficiaryId": "Employee", "bulk.result": "Check",
@@ -163,6 +183,8 @@ export const en = {
 
   "hist.title": "History of {no}", "hist.when": "When", "hist.who": "Who", "hist.what": "What", "hist.detail": "Details", "hist.added": "Entered", "hist.modified": "Changed", "hist.deleted": "Deleted", "hist.approved": "First approval", "hist.final": "Final approval", "hist.rejected": "Rejected", "hist.reopened": "Reopened", "hist.cancelled": "Approval cancelled",
 
+  "inv.status": "Status", "inv.anyStatus": "All statuses", "inv.partHead": "Customer and terms", "inv.partPay": "Note and payment", "inv.partNote": "Note", "inv.qty": "Quantity",
+  "quick.toBulk": "Open bulk entry", "quick.partWho": "Customer and service", "quick.partAmounts": "Amounts and payment source", "quick.partWork": "Work and agent", "quick.partTotal": "Customer amount",
   "inv.lineDue": "Work due", "inv.lineExpiry": "Document expiry", "inv.why": "Why is it changed? (kept with the earlier version)", "inv.totalTitle": "The total is not the same any more", "inv.totalOk": "Use the new total",
   "inv.cancel": "Cancel", "inv.cancelTitle": "Cancel {no}?", "inv.cancelText": "Its lines leave the accounts. The document stays with its number.", "inv.cancelQuote": "Use this for a mistake. If the customer did not accept it, close it instead.", "inv.cancelled": "Cancelled.",
   "inv.close": "Not accepted", "inv.closeTitle": "Close {no}?", "inv.closeText": "The quotation stays with its number and the reason. You can open it again.", "inv.closeReason": "Why did the customer not accept it?", "inv.closed": "Closed.", "inv.openAgain": "Open again", "inv.openedAgain": "Open again.", "inv.isClosed": "This quotation was not accepted and is closed.",
@@ -170,6 +192,7 @@ export const en = {
   "inv.present": "Present version", "inv.revision": "Revision {n}", "inv.replaced": "REPLACED", "inv.isOld": "This is revision {n}. It was replaced on {date} by {who}.", "inv.versions": "Earlier versions", "inv.version": "Version", "inv.firstIssue": "As first issued", "inv.replacedOn": "Replaced on",
   "inv.for": "For {name}", "inv.dueOn": "Work due {date}", "inv.expiresOn": "Document expires {date}", "inv.notCharged": "Rejected, not charged", "inv.rejectedTotal": "Rejected lines, not charged",
 
+  "work.assigned": "Assigned to", "work.state": "Work status", "work.open": "Pending", "work.overdue": "Overdue", "work.finished": "Completed",
   "work.expiry": "Document expiry", "work.anyExpiry": "Any expiry", "work.expired": "Expired", "work.soon": "Expires soon", "work.noExpiry": "No expiry date", "work.days": "Within days", "work.left": "{n} days left", "work.left_one": "{n} day left", "work.expiredAgo": "expired {n} days ago", "work.expiredAgo_one": "expired {n} day ago", "work.first500": "Only the first 500 work items are shown. Use the filters.",
 } as const;
 

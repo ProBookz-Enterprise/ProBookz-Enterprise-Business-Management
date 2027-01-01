@@ -3,9 +3,10 @@ import type { Session } from "./api";
 import { t } from "./i18n";
 import { AskHost } from "./ask";
 import { Toasts, daysUntil, fmtDate, invalidateLookups, useAuth, useLookupsFailed, useRoute, type Route } from "./lib";
-import { NEW_ITEMS, menuFor, ruleFor, type Rule } from "./nav";
+import { Icon } from "./icons";
+import { FOCUS, MENU, NEW_ITEMS, placeOf, ruleFor, type Group, type NavItem, type Rule } from "./nav";
 import { Palette } from "./Palette";
-import { Page } from "./ui";
+import { Page, initials } from "./ui";
 import { AcceptInvite, Login, Register, ResetPassword } from "./pages/Auth";
 import { Dashboard } from "./pages/Dashboard";
 import { BulkEntry } from "./pages/Bulk";
@@ -129,9 +130,13 @@ function Shell({ session, route }: { session: Session; route: Route }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [biz]);
   // after opening another page, the keyboard and screen reader continue at its start
-  useEffect(() => { if (shownPath.current !== route.path) { shownPath.current = route.path; main.current?.focus(); } }, [route.path]);
+  useEffect(() => { if (shownPath.current !== route.path) { shownPath.current = route.path; main.current?.focus({ preventScroll: true }); window.scrollTo(0, 0); } }, [route.path]);
 
-  const here = "/" + route.parts.join("/") + (route.parts[0] === "invoices" && route.query.get("kind") === "quotation" ? "?kind=quotation" : "");
+  const place = placeOf(route.parts, route.query), on = place?.group.id;
+  // the group of the person's main work is open at the start; opening a page opens its group
+  const [groups, setGroups] = useState<Set<string>>(() => new Set(biz ? FOCUS[biz.role].open : []));
+  useEffect(() => { if (on) setGroups((g) => (g.has(on) ? g : new Set(g).add(on))); }, [on]);
+  const toggle = (id: string) => setGroups((g) => { const n = new Set(g); if (!n.delete(id)) n.add(id); return n; });
   const rule = ruleFor(route.parts);
   const own = route.parts[0] === "admin" || route.parts[0] === "account";
   const content = own ? (route.parts[0] === "admin" && !session.user.isSuperAdmin ? null : screen(route)) : !biz ? <SuperAdmin /> : rule && !allows(rule) ? <NoAccess rule={rule} /> : screen(route);
@@ -143,38 +148,32 @@ function Shell({ session, route }: { session: Session; route: Route }) {
       <a className="skip" href="#main" onClick={(e) => { e.preventDefault(); main.current?.focus(); }}>{t("app.skip")}</a>
       {open && <div className="shade" onClick={() => setOpen(false)} />}
       <nav id="menu" aria-label={t("app.menu")} className={"side" + (open ? " open" : "")} onClick={(e) => (e.target as HTMLElement).closest("a") && setOpen(false)}>
-        <div className="brand">{t("app.name")}</div>
-        {biz && <div className="biz">{biz.name} · {t(`plan.${biz.plan}`)}</div>}
-        {biz && menuFor(biz.role).map(([grp, items]) => {
-          const shown = items.filter(allows);
-          if (!shown.length) return null;
-          return (
-            <div key={grp ?? ""}>
-              {grp && <div className="grp">{t(grp)}</div>}
-              {shown.map((i) => <a key={i.to} href={"#" + i.to} className={here === i.to ? "on" : ""} aria-current={here === i.to ? "page" : undefined}>{t(i.label)}</a>)}
-            </div>
-          );
-        })}
-        {session.user.isSuperAdmin && <><div className="grp">{t("nav.platform")}</div><a href="#/admin" className={here === "/admin" ? "on" : ""} aria-current={here === "/admin" ? "page" : undefined}>{t("nav.superAdmin")}</a></>}
+        <div className="brand"><span className="mark" aria-hidden="true">P.</span><div><strong>{t("app.name")}</strong><small>{t("app.edition")}</small></div></div>
+        <div className="side-in">
+          {biz && <div className="grp">{t("nav.workspace")}</div>}
+          {biz && MENU.map((g) => <MenuGroup key={g.id} g={g} items={g.items.filter(allows)} place={place} open={groups.has(g.id)} toggle={toggle} />)}
+          {session.user.isSuperAdmin && <><div className="grp">{t("nav.platform")}</div><a href="#/admin" className={"nav1" + (route.parts[0] === "admin" ? " on" : "")} aria-current={route.parts[0] === "admin" ? "page" : undefined}><Icon name="business" />{t("nav.superAdmin")}</a></>}
+        </div>
+        {biz && <div className="side-foot"><b>{biz.name}</b><span>{t("app.plan", { plan: t(`plan.${biz.plan}`) })}</span></div>}
       </nav>
       <div className="main">
         <header className="top">
-          <button className="btn2 sm menu-btn" aria-label={t("app.menu")} aria-controls="menu" aria-expanded={open} onClick={() => setOpen(!open)}>☰</button>
-          <div className="row">
+          <button className="btn2 menu-btn" aria-label={t("app.menu")} aria-controls="menu" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="menu" /></button>
+          {biz && <span className="mono" aria-hidden="true">{initials(biz.name)}</span>}
+          <div className="company">
             {session.businesses.length > 1
               ? <select aria-label={t("app.business")} value={biz?.tenantId ?? ""} onChange={(e) => auth.switchTo(e.target.value)}>
                   {!biz && <option value="">{t("app.choose")}</option>}
                   {session.businesses.map((b) => <option key={b.tenantId} value={b.tenantId}>{b.name}</option>)}
                 </select>
-              : <b>{biz?.name}</b>}
-            {biz && <span className="badge blue">{t(`role.${biz.role}`)}</span>}
+              : <b title={biz?.name}>{biz?.name}</b>}
+            {biz && <small className="role-m">{t(`role.${biz.role}`)}</small>}
           </div>
-          <div className="row">
-            {biz && <button className="btn2 sm" aria-haspopup="dialog" aria-keyshortcuts="Control+K" onClick={() => setPalette("search")}>{t("search.button")} <kbd>Ctrl K</kbd></button>}
-            {newItems && <button className="btn sm" aria-haspopup="dialog" onClick={() => setPalette("new")}>+ {t("new.button")}</button>}
-            <a className="muted small" href="#/account" title={t("app.account")}>{session.user.name}</a>
-            <button className="btn2 sm" onClick={auth.signOut}>{t("app.signOut")}</button>
-          </div>
+          {biz && <button className="find" aria-haspopup="dialog" aria-keyshortcuts="Control+K" onClick={() => setPalette("search")}><Icon name="search" /><span>{t("search.button")}</span><kbd>Ctrl K</kbd></button>}
+          <span className="push" />
+          {newItems && <button className="btn" aria-haspopup="dialog" onClick={() => setPalette("new")}>+ {t("new.button")}</button>}
+          <a className="who" href="#/account" title={t("app.account")}><span className="mono round" aria-hidden="true">{initials(session.user.name)}</span><span className="who-text"><b>{session.user.name}</b>{biz && <small>{t(`role.${biz.role}`)}</small>}</span></a>
+          <button className="btn2 out" title={t("app.signOut")} onClick={auth.signOut}><Icon name="out" /><span>{t("app.signOut")}</span></button>
         </header>
         {trialLeft !== null && <div className="banner">{t("app.trial", { n: trialLeft, date: fmtDate(biz!.trialEndsOn) })}</div>}
         {session.readOnly && <div className="banner">{t("app.readOnly", { reason: session.readOnly })}</div>}
@@ -186,6 +185,22 @@ function Shell({ session, route }: { session: Session; route: Route }) {
       {palette && <Palette mode={palette} onClose={() => setPalette(null)} />}
       <Toasts />
       <AskHost />
+    </div>
+  );
+}
+
+/** One of the business groups. A group without a page for this person is not drawn. */
+function MenuGroup({ g, items, place, open, toggle }: { g: Group; items: NavItem[]; place: ReturnType<typeof placeOf>; open: boolean; toggle: (id: string) => void }) {
+  if (!items.length) return null;
+  const link = (i: NavItem, className: string) => {
+    const here = place?.item === i;
+    return <a key={i.to} href={"#" + i.to} className={className + (here ? " on" : "")} aria-current={here ? (place.top ? "page" : "true") : undefined}>{!g.label && <Icon name={g.icon} />}{t(i.label)}</a>;
+  };
+  if (!g.label) return <>{items.map((i) => link(i, "nav1"))}<div className="grp">{t("nav.modules")}</div></>;
+  return (
+    <div>
+      <button type="button" className={"nav1" + (place?.group === g ? " in" : "")} aria-expanded={open} aria-controls={`menu-${g.id}`} onClick={() => toggle(g.id)}><Icon name={g.icon} /><span>{t(g.label)}</span><Icon name="chevron" className="chev" /></button>
+      <div id={`menu-${g.id}`} className="sub" hidden={!open}>{items.map((i) => link(i, "nav2"))}</div>
     </div>
   );
 }

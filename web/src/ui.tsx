@@ -1,15 +1,36 @@
 /* Reusable UI pieces: layout blocks, tables, form fields, generic record form. */
 import { useState, type FormEvent, type ReactNode } from "react";
 import { t } from "./i18n";
-import { fmtDate, money, setQuery, monthStart, todayStr, useRoute } from "./lib";
+import { fmtDate, money, setQuery, monthStart, todayStr, useAuth, useRoute } from "./lib";
+import { placeOf } from "./nav";
 
-export function Page({ title, actions, children }: { title: string; actions?: ReactNode; children: ReactNode }) {
+/** The title of every page, with its place in the menu above it. `at` names the menu page when the address alone does not say it. */
+export function Page({ title, sub, at, actions, children }: { title: string; sub?: ReactNode; at?: string; actions?: ReactNode; children: ReactNode }) {
+  const { parts, query } = useRoute();
+  const { biz, allows } = useAuth();
+  const [path, q] = (at ?? "").split("?");
+  const place = placeOf(at ? path.split("/").filter(Boolean) : parts, at ? new URLSearchParams(q) : query);
+  const top = !at && !!place?.top;
+  const about = sub ?? (top && place.item.about ? t(place.item.about) : null);
   return (
     <div className="page">
-      <div className="page-head"><h1>{title}</h1>{actions && <div className="row noprint">{actions}</div>}</div>
+      {biz && place?.group.label && <nav className="crumb noprint" aria-label={t("nav.path")}>
+        <a href="#/">{t("nav.dashboard")}</a><span>{t(place.group.label)}</span>
+        {top || !allows(place.item) ? <span>{t(place.item.label)}</span> : <a href={"#" + place.item.to}>{t(place.item.label)}</a>}
+      </nav>}
+      <div className="page-head"><div><h1>{title}</h1>{about && <p className="noprint">{about}</p>}</div>{actions && <div className="row noprint">{actions}</div>}</div>
       {children}
     </div>
   );
+}
+/** "Nexa Typing Services" → NT */
+export const initials = (name: string) => name.split(/\s+/).map((w) => w.replace(/[^\p{L}\p{N}]/gu, "")[0]).filter(Boolean).slice(0, 2).join("").toUpperCase();
+/** A row of facts above a table or document; the values come from the page, nothing is worked out here. */
+export const Facts = ({ items, className = "" }: { items: [string, ReactNode][]; className?: string }) => <div className={"facts " + className}>{items.map(([l, v]) => <div key={l}><small>{l}</small><b>{v}</b></div>)}</div>;
+/** Takes back the filters of the address; only there when one is set. */
+export function ClearFilters({ keys }: { keys: string[] }) {
+  const { query } = useRoute();
+  return keys.some((k) => query.get(k)) ? <button type="button" className="lnk" onClick={() => setQuery(Object.fromEntries(keys.map((k) => [k, null])))}>{t("ui.clearFilters")}</button> : null;
 }
 export const Card = ({ title, children, actions, className }: { title?: ReactNode; children: ReactNode; actions?: ReactNode; className?: string }) => (
   <section className={"card " + (className ?? "")}>
@@ -17,16 +38,16 @@ export const Card = ({ title, children, actions, className }: { title?: ReactNod
     {children}
   </section>
 );
-export const Loading = () => <div className="muted pad" role="status">{t("ui.loading")}</div>;
+export const Loading = () => <div className="muted pad loading" role="status">{t("ui.loading")}</div>;
 export const ErrorBox = ({ error }: { error: string }) => <div className="err-box" role="alert">{error}</div>;
-export const Empty = ({ text = t("ui.empty") }: { text?: string }) => <div className="muted pad">{text}</div>;
+export const Empty = ({ text = t("ui.empty") }: { text?: string }) => <div className="muted pad empty">{text}</div>;
 export const Money = ({ v, className }: { v: number | null | undefined; className?: string }) => <span className={"num " + (className ?? "") + ((v ?? 0) < 0 ? " neg" : "")}>{money(v)}</span>;
 export const D = ({ v }: { v: string | null | undefined }) => <>{fmtDate(v)}</>;
 export function Badge({ text, tone = "grey" }: { text: string; tone?: "green" | "red" | "amber" | "blue" | "grey" }) {
   return <span className={"badge " + tone}>{text}</span>;
 }
-export const Stat = ({ label, value, tone, sub }: { label: string; value: ReactNode; tone?: string; sub?: ReactNode }) => (
-  <div className={"stat " + (tone ?? "")}><div className="stat-label">{label}</div><div className="stat-value">{value}</div>{sub && <div className="stat-sub">{sub}</div>}</div>
+export const Stat = ({ label, value, tone, sub, to }: { label: string; value: ReactNode; tone?: string; sub?: ReactNode; /** the page behind this figure */ to?: string }) => (
+  <div className={"stat " + (tone ?? "")}><div className="stat-label">{to ? <a href={"#" + to}>{label}</a> : label}</div><div className="stat-value">{value}</div>{sub && <div className="stat-sub">{sub}</div>}</div>
 );
 
 export interface Col<T> { h: string; r?: boolean; c: (row: T) => ReactNode; total?: (rows: T[]) => number }
@@ -40,7 +61,8 @@ export function Table<T>({ cols, rows, empty, rowKey, onRow }: { cols: Col<T>[];
         <thead><tr>{cols.map((c, i) => <th key={i} className={c.r ? "r" : ""}>{c.h}</th>)}</tr></thead>
         <tbody>
           {rows.map((r, i) => (
-            <tr key={rowKey ? rowKey(r, i) : i} className={onRow ? "click" : ""} onClick={onRow ? () => onRow(r) : undefined}>
+            <tr key={rowKey ? rowKey(r, i) : i} className={onRow ? "click" : ""} onClick={onRow ? () => onRow(r) : undefined}
+              tabIndex={onRow ? 0 : undefined} onKeyDown={onRow ? (e) => { if (e.key === "Enter" && e.target === e.currentTarget) { e.preventDefault(); onRow(r); } } : undefined}>
               {cols.map((c, j) => <td key={j} className={c.r ? "r" : ""}>{c.c(r)}</td>)}
             </tr>
           ))}
@@ -55,7 +77,7 @@ export function Table<T>({ cols, rows, empty, rowKey, onRow }: { cols: Col<T>[];
 export const sum = <T,>(rows: T[], f: (r: T) => number) => rows.reduce((a, r) => a + (Number(f(r)) || 0), 0);
 
 export function Tabs({ tabs, value, onChange }: { tabs: [string, string][]; value: string; onChange: (v: string) => void }) {
-  return <div className="tabs noprint">{tabs.map(([k, l]) => <button key={k} type="button" className={k === value ? "on" : ""} onClick={() => onChange(k)}>{l}</button>)}</div>;
+  return <div className="tabs noprint">{tabs.map(([k, l]) => <button key={k} type="button" className={k === value ? "on" : ""} aria-pressed={k === value} onClick={() => onChange(k)}>{l}</button>)}</div>;
 }
 
 /** From / to filter kept in the URL (?from=&to=). */
@@ -84,6 +106,11 @@ export interface FieldSpec {
   t?: "text" | "number" | "date" | "select" | "check" | "textarea" | "list" | "multi" | "email" | "month";
   o?: Opt[]; req?: boolean; blank?: string; help?: string; wide?: boolean; step?: string; nullable?: boolean;
 }
+
+/** The name of a field that must be filled. */
+export const Must = ({ children }: { children: ReactNode }) => <span className="lbl">{children}<b className="req" title={t("ui.required")}>*</b></span>;
+/** A heading between the fields of a long form. */
+export const Part = ({ children }: { children: ReactNode }) => <h3 className="form-part">{children}</h3>;
 
 export function Field({ f, value, onChange }: { f: FieldSpec; value: unknown; onChange: (v: unknown) => void }) {
   const kind = f.t ?? "text";

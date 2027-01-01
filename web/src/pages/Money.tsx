@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { api, qs } from "../api";
+import { t } from "../i18n";
 import { FINANCE, act, fmtDate, live, money, nameIn, num, setQuery, todayStr, useApi, useAuth, useLookups, useRoute, waLink, type Lookups } from "../lib";
 import { Badge, Card, ConfirmButton, D, ErrorBox, Loading, Money, Page, RangeFilter, Stat, Table, Tabs, sum, useRange } from "../ui";
 import { Scans } from "../files";
@@ -135,7 +136,7 @@ export function Expenses() {
       </Card>
       <Card>
         <RangeFilter from={from} to={to}>
-          <select value={type} onChange={(e) => setQuery({ type: e.target.value })}><option value="">All types</option><option value="expense">Expenses</option><option value="staff_advance">Staff advances</option><option value="owner_withdrawal">Partner withdrawals</option><option value="vat_payment">VAT payments</option></select>
+          <select aria-label={t("ui.type")} value={type} onChange={(e) => setQuery({ type: e.target.value })}><option value="">All types</option><option value="expense">Expenses</option><option value="staff_advance">Staff advances</option><option value="owner_withdrawal">Partner withdrawals</option><option value="vat_payment">VAT payments</option></select>
         </RangeFilter>
         {error && <ErrorBox error={error} />}
         {scanFor && <Scans ownerType="expense" ownerId={scanFor} title="Receipts / bills" onClose={() => setScanFor(null)} />}
@@ -289,7 +290,7 @@ export function Cards() {
           <form className="row" style={{ marginTop: 10 }} onSubmit={async (e) => { e.preventDefault(); if (await act(() => api.post(`/cards/${pay.id}/pay`, { date: todayStr(), fromCashBookId: pay.from, amount: pay.amount }), "Card payment saved.")) { setPay(null); reload(); } }}>
             <b>Pay {nameIn(lk.cashBooks, pay.id)}</b>
             <input type="number" step="0.01" min="0.01" value={pay.amount} onChange={(e) => setPay({ ...pay, amount: num(e.target.value) })} style={{ width: 130 }} />
-            <select required value={pay.from} onChange={(e) => setPay({ ...pay, from: e.target.value })}><option value="">From bank…</option>{lk.cashBooks.filter((c) => !c.archived && c.type === "debit" && !c.isCustomerCard && !c.isServiceAgentCard).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
+            <select aria-label={t("ui.payFrom")} required value={pay.from} onChange={(e) => setPay({ ...pay, from: e.target.value })}><option value="">From bank…</option>{lk.cashBooks.filter((c) => !c.archived && c.type === "debit" && !c.isCustomerCard && !c.isServiceAgentCard).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
             <button className="btn sm">Save</button><button type="button" className="lnk" onClick={() => setPay(null)}>Cancel</button>
           </form>
         )}
@@ -358,7 +359,7 @@ function LoanDetail({ l, lk, onSaved }: { l: LoanView; lk: Lookups; onSaved: () 
       <form className="row" onSubmit={async (e) => { e.preventDefault(); if (await act(async () => { const r = await api.post<{ principal: number; interest: number }>(`/loans/${l.cashBook.id}/pay`, p); return r; }, "Instalment saved — interest booked as an expense.")) { onSaved(); sched.reload(); } }}>
         <input type="date" value={p.date} onChange={(e) => setP({ ...p, date: e.target.value })} />
         <input type="number" step="0.01" min="0.01" value={p.amount} onChange={(e) => setP({ ...p, amount: num(e.target.value) })} style={{ width: 130 }} />
-        <select required value={p.fromCashBookId} onChange={(e) => setP({ ...p, fromCashBookId: e.target.value })}><option value="">From…</option>{banks.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
+        <select aria-label={t("ui.payFrom")} required value={p.fromCashBookId} onChange={(e) => setP({ ...p, fromCashBookId: e.target.value })}><option value="">From…</option>{banks.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
         <button className="btn sm">Pay</button>
       </form>
       <h3>Repayment plan</h3>
@@ -393,7 +394,7 @@ export function BankImport() {
     <Page title="Bank statement">
       <Card>
         <div className="row"><label>Bank account
-          <select value={book} onChange={(e) => setQuery({ book: e.target.value })}><option value="">Choose…</option>{lk.cashBooks.filter((c) => !c.archived && !c.isCustomerCard && !c.isServiceAgentCard).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
+          <select aria-label={t("ui.account")} value={book} onChange={(e) => setQuery({ book: e.target.value })}><option value="">Choose…</option>{lk.cashBooks.filter((c) => !c.archived && !c.isCustomerCard && !c.isServiceAgentCard).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
         </label></div>
       </Card>
       {book && <>
@@ -401,7 +402,7 @@ export function BankImport() {
           <p className="muted small">Paste the statement as CSV (from Excel or your bank): <b>date, description, amount</b> (− for money out) or <b>date, description, debit, credit</b>. Lines that match a payment, expense or govt fee within 3 days are matched automatically.</p>
           <textarea rows={6} style={{ width: "100%" }} value={csv} onChange={(e) => setCsv(e.target.value)} placeholder={"2026-12-01,Card payment,-250.00\n02/12/2026,Customer transfer,1500"} />
           <div className="row" style={{ marginTop: 8 }}>
-            <input type="file" accept=".csv,.txt" onChange={async (e) => { const f = e.target.files?.[0]; if (f) setCsv(await f.text()); }} />
+            <input type="file" aria-label={t("ui.file")} accept=".csv,.txt" onChange={async (e) => { const f = e.target.files?.[0]; if (f) setCsv(await f.text()); }} />
             <button className="btn" onClick={async () => {
               await act(async () => { const r = await api.post<{ added: number; matched: number; skipped: number }>("/bank-lines/import", { cashBookId: book, csv }); alert(`${r.added} lines added, ${r.matched} matched, ${r.skipped} already imported.`); setCsv(""); }); lines.reload();
             }}>Import</button>

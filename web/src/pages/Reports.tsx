@@ -1,16 +1,20 @@
 import { useState } from "react";
 import { api, qs } from "../api";
-import { FINANCE, act, fmtDate, money, setQuery, todayStr, useApi, useAuth, useLookups, useRoute, waLink, type Settings } from "../lib";
-import { Badge, Card, D, ErrorBox, Loading, LookBack, Money, Page, RangeFilter, Stat, Table, sum, useRange } from "../ui";
+import { t } from "../i18n";
+import { OFFICE } from "../nav";
+import { FINANCE, act, fmtDate, money, nameIn, setQuery, todayStr, useApi, useAuth, useLookups, useRoute, waLink, type Settings } from "../lib";
+import { Badge, Card, D, ErrorBox, Facts, Loading, LookBack, Money, Page, RangeFilter, Stat, Table, sum, useRange } from "../ui";
 
 // ---------------- customers ----------------
 interface CustRow { id: string; name: string; phone: string; tier: string; creditLimit: number | null; onHold: boolean; balance: number; entries: number; lastDate: string | null; billed: number }
 export function Customers() {
   const { data, error } = useApi<CustRow[]>("/reports/customers");
   const [q, setQ] = useState("");
+  const lk = useLookups(), { session } = useAuth();
+  const group = new Map(lk?.customers.map((c) => [c.id, nameIn(lk.customerGroups, c.groupId)]));
   const rows = data?.filter((c) => (c.name + " " + c.phone).toLowerCase().includes(q.toLowerCase()));
   return (
-    <Page title="Customers" actions={<a className="btn" href="#/lists/customers">Add / edit customers</a>}>
+    <Page title="Customers" actions={<><a className="btn2" href="#/lists/customers">Add / edit customers</a>{!session?.readOnly && <a className="btn" href="#/lists/customers?new=1">+ {t("cust.new")}</a>}</>}>
       {error && <ErrorBox error={error} />}
       <div className="grid">
         <Stat label="Customers" value={data?.length ?? "…"} />
@@ -18,10 +22,10 @@ export function Customers() {
         <Stat label="Advances held" value={money(-sum((data ?? []).filter((c) => c.balance < 0), (c) => c.balance))} />
       </div>
       <Card>
-        <div className="row filters"><input placeholder="Search name or phone" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+        <div className="row filters"><input type="search" aria-label={t("search.button")} placeholder="Search name or phone" value={q} onChange={(e) => setQ(e.target.value)} /></div>
         <Table rows={rows} onRow={(c) => (location.hash = `/customers/${c.id}`)} cols={[
           { h: "Customer", c: (c) => <><b>{c.name}</b>{c.onHold && <> <Badge text="On hold" tone="red" /></>}</> },
-          { h: "Phone", c: (c) => c.phone }, { h: "Type", c: (c) => c.tier },
+          { h: "Phone", c: (c) => c.phone }, { h: t("cust.group"), c: (c) => group.get(c.id) ?? "" }, { h: "Type", c: (c) => <span className="first-big">{c.tier}</span> },
           { h: "Entries", r: true, c: (c) => c.entries }, { h: "Last", c: (c) => <D v={c.lastDate} /> },
           { h: "Credit limit", r: true, c: (c) => c.creditLimit !== null ? <Money v={c.creditLimit} /> : "" },
           { h: "Balance", r: true, c: (c) => <Money v={c.balance} />, total: (rs) => sum(rs, (x) => x.balance) },
@@ -37,18 +41,22 @@ interface Statement {
   openItems: { id: string; kind: string; number: string; date: string; total: number; outstanding: number; days: number }[]; settings: Settings;
 }
 export function CustomerStatement({ id }: { id: string }) {
+  const { allows } = useAuth();
   const { from, to } = useRange(todayStr().slice(0, 5) + "01-01");
   const { data, error } = useApi<Statement>(`/reports/customers/${id}/statement${qs({ from, to })}`);
   if (error) return <Page title="Statement"><ErrorBox error={error} /></Page>;
   if (!data) return <Page title="Statement"><Loading /></Page>;
   const s = data.settings;
+  const see = (to: string, key: "cust.invoices" | "cust.work" | "cust.entries", module: string) => allows({ module, roles: OFFICE }) && <a className="btn2" href={"#" + to}>{t(key)}</a>;
   const wa = data.customer.phone ? waLink(data.customer.phone, `Dear ${data.customer.name}, your balance with ${s.businessName} is ${s.currency} ${money(data.balance)}. Thank you.`) : null;
   return (
     <Page title={`Statement — ${data.customer.name}`} actions={<>
+      {see(`/invoices?customer=${id}`, "cust.invoices", "sales")}{see(`/work?show=all&customer=${id}`, "cust.work", "daily")}{see(`/data-pool?period=all&customer=${id}`, "cust.entries", "daily")}
       <a className="btn2" href={`#/invoices/new?customer=${id}`}>New invoice</a>
       {wa && <a className="btn2" href={wa} target="_blank" rel="noreferrer">WhatsApp balance</a>}
       <button className="btn2" onClick={() => window.print()}>Print / PDF</button>
     </>}>
+      <Facts className="noprint" items={[[t("cust.dueNow"), <Money v={data.balance} />], [t("cust.opening"), <Money v={data.opening} />], [t("cust.closing"), <Money v={data.closing} />], [t("cust.openBills"), data.openItems.length]]} />
       <div className="noprint"><RangeFilter from={from} to={to} /></div>
       <div className="doc">
         <div className="doc-head">
@@ -221,7 +229,7 @@ export function Commission() {
       {error && <ErrorBox error={error} />}
       <Card>
         <RangeFilter from={from} to={to}>
-          {lk && <select value={payFrom} onChange={(e) => setPayFrom(e.target.value)}><option value="">Pay from…</option>{lk.cashBooks.filter((c) => !c.archived && c.type === "debit" && !c.isCustomerCard && !c.isServiceAgentCard).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>}
+          {lk && <select aria-label={t("ui.payFrom")} value={payFrom} onChange={(e) => setPayFrom(e.target.value)}><option value="">Pay from…</option>{lk.cashBooks.filter((c) => !c.archived && c.type === "debit" && !c.isCustomerCard && !c.isServiceAgentCard).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>}
         </RangeFilter>
         <Table rows={data} rowKey={(r) => r.group.id} cols={[
           { h: "Group", c: (r) => <button className="lnk" onClick={() => setOpen(open === r.group.id ? null : r.group.id)}>{r.group.name}</button> },
@@ -250,7 +258,7 @@ export function Expiry() {
       {error && <ErrorBox error={error} />}
       <Card>
         <div className="row filters noprint">Show documents expiring within
-          <select value={days} onChange={(e) => setQuery({ days: e.target.value })}>{["7", "15", "30", "60", "90", "180", "365"].map((d) => <option key={d} value={d}>{d} days</option>)}</select>
+          <select aria-label={t("ui.days")} value={days} onChange={(e) => setQuery({ days: e.target.value })}>{["7", "15", "30", "60", "90", "180", "365"].map((d) => <option key={d} value={d}>{d} days</option>)}</select>
           (expired ones are always shown)
         </div>
         <Table rows={data} cols={[

@@ -156,7 +156,7 @@ export function Team() {
         {reset && <ShareLink text={`Password reset link for ${reset.name} (valid 24 hours, works once):`} link={reset.link} message={`Your ProBookz password reset link (valid 24 hours): ${reset.link}`} />}
         <Table rows={data?.members} rowKey={(m) => m.id} cols={[
           { h: "Name", c: (m) => <><b>{m.name}</b><div className="small muted">{m.email}</div></> },
-          { h: "Role", c: (m) => m.userId === session?.user.id ? m.role : <select value={m.role} onChange={(e) => act(() => api.put(`/team/members/${m.id}`, { role: e.target.value, staffId: m.staffId, active: m.active }), "Role changed.").then(reload)}>{ROLES.map(([k]) => <option key={k} value={k}>{k}</option>)}</select> },
+          { h: "Role", c: (m) => m.userId === session?.user.id ? m.role : <select aria-label={`${t("ui.role")}: ${m.name}`} value={m.role} onChange={(e) => act(() => api.put(`/team/members/${m.id}`, { role: e.target.value, staffId: m.staffId, active: m.active }), "Role changed.").then(reload)}>{ROLES.map(([k]) => <option key={k} value={k}>{k}</option>)}</select> },
           { h: "Staff file", c: (m) => nameIn(lk.staff, m.staffId) },
           { h: "Last sign-in", c: (m) => fmtDT(m.lastLoginAt) },
           { h: "Password", c: (m) => m.userId !== session?.user.id && can("owner") && <button className="lnk" onClick={async () => { try { const r = await api.post<{ link: string }>(`/team/members/${m.id}/reset-link`); setReset({ name: m.name, link: r.link }); } catch (e) { toastErr(e); } }}>Reset link</button> },
@@ -211,7 +211,7 @@ export function Backup() {
       </Card>
       {can("owner") && <Card title="Import">
         <p>Bring in data from the <b>ProBookz offline app</b> (its backup file) or from another ProBookz backup. Only for a new business with no entries yet.</p>
-        <input type="file" accept=".json,application/json" disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; if (f) importFile(f); e.target.value = ""; }} />
+        <input type="file" aria-label={t("ui.file")} accept=".json,application/json" disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; if (f) importFile(f); e.target.value = ""; }} />
         {busy && <p className="muted">Importing…</p>}
       </Card>}
     </Page>

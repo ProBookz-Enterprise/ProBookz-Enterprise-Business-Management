@@ -3,7 +3,7 @@ import { ApiError, api, download, qs } from "../api";
 import { CreditNote, ask, saveWithCredit } from "../ask";
 import { t } from "../i18n";
 import { FINANCE, MANAGERS, act, daysUntil, fmtDT, fmtDate, go, invalidateLookups, live, lossText, money, nameIn, num, r2, serviceNames, setQuery, todayStr, toastErr, toastOk, useApi, useAuth, useLookups, useRoute, waLink, type Settings } from "../lib";
-import { Badge, Card, D, ErrorBox, Loading, Money, Page, RangeFilter, Table, Tabs, sum, useRange } from "../ui";
+import { Badge, Card, ClearFilters, D, ErrorBox, Loading, Money, Must, Page, Part, RangeFilter, Table, Tabs, sum, useRange } from "../ui";
 import { APPROVERS, OFFICE } from "../nav";
 import { EmployeeSelect } from "./Bulk";
 import { RuleNote, askRules, useRuleAnswer, type RuleAnswer } from "./Rules";
@@ -54,12 +54,13 @@ export function InvoiceList({ kind }: { kind: string }) {
     </>}>
       <Card>
         <RangeFilter from={from} to={to}>
-          <select value={status} onChange={(e) => setQuery({ status: e.target.value })}>
-            <option value="">All</option>
+          <select aria-label={t("inv.status")} value={status} onChange={(e) => setQuery({ status: e.target.value })}>
+            <option value="">{t("inv.anyStatus")}</option>
             {(quote ? ["Draft", "Converted", "Closed", "Cancelled"] : ["Unpaid", "Part paid", "Paid", "Cancelled"]).map((s) => <option key={s}>{s}</option>)}
           </select>
           <select aria-label={t("pool.customers")} value={customer} onChange={(e) => setQuery({ customer: e.target.value })}><option value="">{t("pool.customers")}</option>{lk?.customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
-          <input placeholder="Search no. or customer" defaultValue={q} onKeyDown={(e) => e.key === "Enter" && setQuery({ q: (e.target as HTMLInputElement).value })} />
+          <input key={q} type="search" aria-label={t("search.button")} title={t("ui.enterSearch")} placeholder="Search no. or customer" defaultValue={q} onKeyDown={(e) => e.key === "Enter" && setQuery({ q: (e.target as HTMLInputElement).value })} />
+          <ClearFilters keys={["status", "customer", "q", "from", "to"]} />
         </RangeFilter>
         {error && <ErrorBox error={error} />}
         <Table rows={data} onRow={(r) => go(`/invoices/${r.id}`)} empty="No documents in this period." cols={[
@@ -152,11 +153,11 @@ export function InvoiceForm({ id, kind: kindProp }: { id?: string; kind: string 
   if (!lk || (id && !existing.data)) return <Page title="Invoice">{existing.error ? <ErrorBox error={existing.error} /> : <Loading />}</Page>;
   const debitBooks = lk.cashBooks.filter((c) => !c.archived && c.type === "debit" && !c.isCustomerCard && !c.isServiceAgentCard);
   return (
-    <Page title={id ? `Edit ${existing.data?.invoice.no}` : kind === "quotation" ? "New quotation" : "New invoice"}>
+    <Page at={kind === "quotation" ? "/invoices?kind=quotation" : "/invoices"} title={id ? `Edit ${existing.data?.invoice.no}` : kind === "quotation" ? "New quotation" : "New invoice"}>
       <form onSubmit={submit}>
-        <Card>
+        <Card title={t("inv.partHead")}>
           <div className="form g4">
-            <label>Date<input type="date" required value={head.date} onChange={(e) => setHead({ ...head, date: e.target.value })} /></label>
+            <label><Must>Date</Must><input type="date" required value={head.date} onChange={(e) => setHead({ ...head, date: e.target.value })} /></label>
             <label>Customer
               <select value={head.customerId} onChange={(e) => { setHead({ ...head, customerId: e.target.value }); setLines((ls) => ls.map((l) => ({ ...l, beneficiaryId: null }))); }}>
                 <option value="">Walk-in customer</option>
@@ -177,24 +178,24 @@ export function InvoiceForm({ id, kind: kindProp }: { id?: string; kind: string 
           </div>
         </Card>
         <Card title="Services" actions={lk.packages.length > 0 && (
-          <select value="" onChange={(e) => addPackage(e.target.value)}><option value="">+ Add a package…</option>{lk.packages.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
+          <select aria-label={t("nav.packages")} value="" onChange={(e) => addPackage(e.target.value)}><option value="">+ Add a package…</option>{lk.packages.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
         )}>
           <div className="table-wrap">
             <table className="lines">
-              <thead><tr><th>Service</th><th>Application no</th><th>Qty</th><th className="r">Govt fee</th><th className="r">Service charge</th><th className="r">Discount</th><th>{t("inv.lineDue")}</th><th>{t("inv.lineExpiry")}</th>{has("documents") && <th>{t("people.employee")}</th>}<th></th></tr></thead>
+              <thead><tr><th>Service</th><th>Application no</th><th className="r">Qty</th><th className="r">Govt fee</th><th className="r">Service charge</th><th className="r">Discount</th><th>{t("inv.lineDue")}</th><th>{t("inv.lineExpiry")}</th>{has("documents") && <th>{t("people.employee")}</th>}<th></th></tr></thead>
               <tbody>
                 {lines.map((l, i) => (
                   <tr key={i}>
-                    <td className="w-desc"><input list="services" value={l.description} onChange={(e) => setLine(i, { description: e.target.value })} onBlur={() => { if (l.description !== existing.data?.invoice.lines.find((x) => x.id === l.id)?.description) void byRule(i); }} placeholder="e.g. Visa renewal" /></td>
-                    <td><input value={l.applicationNo} onChange={(e) => setLine(i, { applicationNo: e.target.value })} /></td>
-                    <td style={{ width: 70 }}><input type="number" min="1" step="1" value={l.qty} onChange={(e) => setLine(i, { qty: num(e.target.value) })} /></td>
-                    <td className="w-num"><input type="number" step="0.01" value={l.govFee} onChange={(e) => setLine(i, { govFee: num(e.target.value) })} /></td>
-                    <td className="w-num"><input type="number" step="0.01" value={l.serviceFee} onChange={(e) => setLine(i, { serviceFee: num(e.target.value) })} /></td>
-                    <td className="w-num"><input type="number" step="0.01" value={l.discount} onChange={(e) => setLine(i, { discount: num(e.target.value) })} /></td>
+                    <td className="w-desc"><input list="services" aria-label={`${t("pool.service")} ${i + 1}`} value={l.description} onChange={(e) => setLine(i, { description: e.target.value })} onBlur={() => { if (l.description !== existing.data?.invoice.lines.find((x) => x.id === l.id)?.description) void byRule(i); }} placeholder="e.g. Visa renewal" /></td>
+                    <td><input aria-label={`${t("bulk.applicationNo")} ${i + 1}`} value={l.applicationNo} onChange={(e) => setLine(i, { applicationNo: e.target.value })} /></td>
+                    <td style={{ width: 70 }}><input type="number" min="1" step="1" aria-label={`${t("inv.qty")} ${i + 1}`} value={l.qty} onChange={(e) => setLine(i, { qty: num(e.target.value) })} /></td>
+                    <td className="w-num"><input type="number" step="0.01" aria-label={`${t("bulk.amount")} ${i + 1}`} value={l.govFee} onChange={(e) => setLine(i, { govFee: num(e.target.value) })} /></td>
+                    <td className="w-num"><input type="number" step="0.01" aria-label={`${t("bulk.serviceCharge")} ${i + 1}`} value={l.serviceFee} onChange={(e) => setLine(i, { serviceFee: num(e.target.value) })} /></td>
+                    <td className="w-num"><input type="number" step="0.01" aria-label={`${t("bulk.cusDiscount")} ${i + 1}`} value={l.discount} onChange={(e) => setLine(i, { discount: num(e.target.value) })} /></td>
                     <td style={{ width: 150 }}><input type="date" aria-label={`${t("inv.lineDue")} ${i + 1}`} value={l.dueDate ?? ""} onChange={(e) => setLine(i, { dueDate: e.target.value || null })} /></td>
                     <td style={{ width: 150 }}><input type="date" aria-label={`${t("inv.lineExpiry")} ${i + 1}`} value={l.expiryDate ?? ""} onChange={(e) => setLine(i, { expiryDate: e.target.value || null })} /></td>
                     {has("documents") && <td><EmployeeSelect label={`${t("people.employee")} ${i + 1}`} employees={employees} lk={lk} customerId={head.customerId} value={l.beneficiaryId ?? ""} onChange={(x) => setLine(i, { beneficiaryId: x || null })} /></td>}
-                    <td><button type="button" className="lnk red" onClick={() => setLines(lines.length > 1 ? lines.filter((_, j) => j !== i) : [blankLine()])}>✕</button></td>
+                    <td><button type="button" className="lnk red" aria-label={t("bulk.remove", { n: i + 1 })} onClick={() => setLines(lines.length > 1 ? lines.filter((_, j) => j !== i) : [blankLine()])}>✕</button></td>
                   </tr>
                 ))}
               </tbody>
@@ -212,21 +213,22 @@ export function InvoiceForm({ id, kind: kindProp }: { id?: string; kind: string 
             </tbody>
           </table>
         </Card>
-        <Card>
+        <Card title={t(!id && kind === "invoice" ? "inv.partPay" : "inv.partNote")}>
           <div className="form g3">
             <label className="wide">Note<textarea rows={2} value={head.note} onChange={(e) => setHead({ ...head, note: e.target.value })} /></label>
             {!id && kind === "invoice" && <>
               <label>Paid now<input type="number" step="0.01" min="0" value={paid} onChange={(e) => setPaid(num(e.target.value))} /></label>
-              {paid > 0 && <label>Paid into<select required value={paidInto} onChange={(e) => setPaidInto(e.target.value)}><option value="">Choose…</option>{debitBooks.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>}
+              {paid > 0 && <label><Must>Paid into</Must><select required value={paidInto} onChange={(e) => setPaidInto(e.target.value)}><option value="">Choose…</option>{debitBooks.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>}
             </>}
             {id && <label className="wide">{t("inv.why")}<input maxLength={300} value={why.reason} onChange={(e) => setWhy({ ...why, reason: e.target.value })} /></label>}
             {lk.settings.autoRules && can(...MANAGERS) && <label className="wide">{t("rule.invoiceReason")}<input maxLength={300} value={why.overrideReason} onChange={(e) => setWhy({ ...why, overrideReason: e.target.value })} /></label>}
-            <div className="wide row">
-              <button className="btn" disabled={busy}>{busy ? "Saving…" : id ? "Save changes" : kind === "quotation" ? "Save quotation" : "Save invoice"}</button>
-              <button type="button" className="btn2" onClick={() => history.back()}>Cancel</button>
-            </div>
           </div>
         </Card>
+        <div className="bar-foot">
+          <span className="total">Total<b><Money v={totals.total} /></b></span>
+          <button type="button" className="btn2" onClick={() => history.back()}>Cancel</button>
+          <button className="btn" disabled={busy}>{busy ? "Saving…" : id ? "Save changes" : kind === "quotation" ? "Save quotation" : "Save invoice"}</button>
+        </div>
       </form>
     </Page>
   );
@@ -291,7 +293,7 @@ export function InvoiceView({ id }: { id: string }) {
   const debitBooks = lk.cashBooks.filter((c) => !c.archived && c.type === "debit" && !c.isCustomerCard && !c.isServiceAgentCard);
 
   return (
-    <Page title={`${quote ? "Quotation" : "Invoice"} ${inv.no}`} actions={<>
+    <Page at={quote ? "/invoices?kind=quotation" : "/invoices"} title={`${quote ? "Quotation" : "Invoice"} ${inv.no}`} actions={<>
       {old && <a className="btn2" href={`#/invoices/${id}`}>{t("inv.present")}</a>}
       {!old && !voided && !closed && inv.status !== "converted" && !locked && (!first || can(...MANAGERS)) && <a className="btn2" href={`#/invoices/${id}/edit`}>Edit</a>}
       {locked && can(...APPROVERS) && <button className="btn2" onClick={unlock}>{t("inv.unlock")}</button>}
@@ -379,7 +381,7 @@ export function InvoiceView({ id }: { id: string }) {
             {state && state.outstanding > 0.005 && inv.customerId && (
               <form className="row" style={{ marginTop: 10 }} onSubmit={async (e) => { e.preventDefault(); if (await act(() => api.post(`/invoices/${id}/payments`, { amount: payAmt, into: payInto }), "Payment saved.")) { setPayAmt(0); reload(); } }}>
                 <input type="number" step="0.01" min="0.01" required placeholder={money(state.outstanding)} value={payAmt || ""} onChange={(e) => setPayAmt(num(e.target.value))} style={{ width: 130 }} />
-                <select required value={payInto} onChange={(e) => setPayInto(e.target.value)}><option value="">Into…</option>{debitBooks.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
+                <select aria-label={t("ui.payInto")} required value={payInto} onChange={(e) => setPayInto(e.target.value)}><option value="">Into…</option>{debitBooks.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
                 <button className="btn sm">Take payment</button>
                 <button type="button" className="lnk" onClick={() => setPayAmt(state.outstanding)}>Full</button>
               </form>
@@ -466,11 +468,12 @@ export function QuickEntry() {
   };
 
   return (
-    <Page title="Quick entry">
-      <form onSubmit={submit}>
+    <Page title="Quick entry" actions={<a className="btn2" href="#/bulk">{t("quick.toBulk")}</a>}>
+      <form onSubmit={submit} className="entry">
         <Card>
-          <div className="form g4">
-            <label>Date<input type="date" required value={v.date} onChange={(e) => set({ date: e.target.value })} /></label>
+          <div className="form g3">
+            <Part>{t("quick.partWho")}</Part>
+            <label><Must>Date</Must><input type="date" required value={v.date} onChange={(e) => set({ date: e.target.value })} /></label>
             <label>Customer
               <select value={v.customerId} onChange={(e) => set({ customerId: e.target.value, newCustomer: "", beneficiaryId: "" })}>
                 <option value="">Walk-in / new customer</option>{live(lk.customers).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
@@ -478,9 +481,11 @@ export function QuickEntry() {
             </label>
             {!v.customerId && <label>New customer name<input value={v.newCustomer} onChange={(e) => set({ newCustomer: e.target.value })} placeholder="Leave empty for walk-in" /></label>}
             <label>Staff<select value={v.staffId} onChange={(e) => set({ staffId: e.target.value })}><option value="">—</option>{lk.staff.filter((s) => s.status === "active").map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
-            <label>Service<input required list="qe-services" value={v.application} onChange={(e) => set({ application: e.target.value })} /></label>
+            <label><Must>Service</Must><input required list="qe-services" value={v.application} onChange={(e) => set({ application: e.target.value })} /></label>
             <datalist id="qe-services">{serviceNames(lk, true).map((s) => <option key={s} value={s} />)}</datalist>
             <label>Application no<input value={v.applicationNo} onChange={(e) => set({ applicationNo: e.target.value })} /></label>
+
+            <Part>{t("quick.partAmounts")}</Part>
             {!pkg && <>
               <label>Govt fee<input type="number" step="0.01" value={v.amount} onChange={(e) => set({ amount: num(e.target.value) })} /></label>
               <label>Service charge<input type="number" step="0.01" disabled={locked && !!answer && answer.serviceCharge !== null} value={v.serviceCharge} onChange={(e) => set({ serviceCharge: num(e.target.value) })} /></label>
@@ -492,14 +497,16 @@ export function QuickEntry() {
                 <option value="">—</option>{live(lk.cashBooks).map((c) => <option key={c.id} value={c.id}>{c.name}{c.isCustomerCard ? " (customer's card)" : c.isServiceAgentCard ? " (agent card)" : ""}</option>)}
               </select>
             </label>
+            <label className="check"><input type="checkbox" checked={v.vatApplicable} onChange={(e) => set({ vatApplicable: e.target.checked })} /> VAT on service charge</label>
+            {v.vatApplicable && <label className="check"><input type="checkbox" checked={v.vatInclusive} onChange={(e) => set({ vatInclusive: e.target.checked })} /> Amount includes VAT</label>}
+
+            <Part>{t("quick.partWork")}</Part>
             {has("documents") && v.customerId && <label>{t("people.employee")}<EmployeeSelect label={t("people.employee")} employees={employees} lk={lk} customerId={v.customerId} value={v.beneficiaryId} onChange={(beneficiaryId) => set({ beneficiaryId })} /></label>}
             <label>Due date<input type="date" value={v.dueDate} onChange={(e) => set({ dueDate: e.target.value })} /></label>
             <label>Expiry date<input type="date" value={v.expiryDate} onChange={(e) => set({ expiryDate: e.target.value })} /></label>
-            <label className="check"><input type="checkbox" checked={v.vatApplicable} onChange={(e) => set({ vatApplicable: e.target.checked })} /> VAT on service charge</label>
-            {v.vatApplicable && <label className="check"><input type="checkbox" checked={v.vatInclusive} onChange={(e) => set({ vatInclusive: e.target.checked })} /> Amount includes VAT</label>}
             <label className="check"><input type="checkbox" checked={v.byAgent} onChange={(e) => set({ byAgent: e.target.checked })} /> Done through a service agent</label>
             {v.byAgent && <>
-              <label>Agent<select required value={v.agentId} onChange={(e) => set({ agentId: e.target.value })}><option value="">Choose…</option>{live(lk.agents, v.agentId).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
+              <label><Must>Agent</Must><select required value={v.agentId} onChange={(e) => set({ agentId: e.target.value })}><option value="">Choose…</option>{live(lk.agents, v.agentId).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
               <label>Agent commission (to us)<input type="number" step="0.01" disabled={locked} value={v.agentCommission} onChange={(e) => set({ agentCommission: num(e.target.value) })} /></label>
               <label>Agent fee (we pay)<input type="number" step="0.01" disabled={locked} value={v.agentFee} onChange={(e) => set({ agentFee: num(e.target.value) })} /></label>
             </>}
@@ -508,17 +515,27 @@ export function QuickEntry() {
             {auto && pkg && <div className="wide small muted">{t("rule.package")}{can(...MANAGERS) && <label>{t("rule.packageReason")}<input value={v.overrideReason} onChange={(e) => set({ overrideReason: e.target.value })} /></label>}</div>}
           </div>
         </Card>
-        <Card>
-          <div className="form g4">
-            {!pkg && <div><div className="muted small">Customer total</div><div className="stat-value">{money(total)}</div>{book?.isCustomerCard && <div className="small muted">Govt fee paid with customer's card</div>}</div>}
-            {!pkg && <div>{can(...FINANCE) && <><div className="muted small">Our profit</div><div className="stat-value">{money(profit)}</div></>}{loss && <div className="small" style={{ color: "var(--red)" }}>⚠ This job {loss}</div>}</div>}
-            <label>Paid now<input type="number" step="0.01" min="0" value={v.paid} onChange={(e) => set({ paid: num(e.target.value) })} /></label>
-            {v.paid > 0 && <label>Paid into<select required value={v.paidInto} onChange={(e) => set({ paidInto: e.target.value })}><option value="">Choose…</option>{lk.cashBooks.filter((c) => !c.archived && c.type === "debit" && !c.isCustomerCard && !c.isServiceAgentCard).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>}
-            <CreditNote customerId={v.customerId} extra={pkg ? sum(pkg.steps, (x) => (book?.isCustomerCard ? 0 : x.govFee) + x.serviceCharge * (1 + (vatOn ? rate / 100 : 0))) : total} />
-            {refused && <div className="wide err-box" role="alert">{refused}</div>}
-            <div className="wide row"><button className="btn" disabled={busy || !!refused}>{busy ? "Saving…" : "Save"}</button>{!pkg && <button type="button" className="lnk" onClick={() => set({ paid: total })}>Paid in full</button>}</div>
-          </div>
-        </Card>
+        <aside>
+          <Card title={t("quick.partTotal")}>
+            {!pkg && <table className="sums"><tbody>
+              {!book?.isCustomerCard && <tr><td>{t("bulk.amount")}</td><td className="r"><Money v={v.amount} /></td></tr>}
+              <tr><td>{t("pool.serviceCharge")}</td><td className="r"><Money v={sc} /></td></tr>
+              {disc !== 0 && <tr><td>{t("bulk.cusDiscount")}</td><td className="r">−<Money v={disc} /></td></tr>}
+              {vatOn && <tr><td>VAT {rate}%</td><td className="r"><Money v={vat} /></td></tr>}
+              <tr className="grand"><td>Customer total</td><td className="r"><Money v={total} /></td></tr>
+              {book?.isCustomerCard && <tr><td colSpan={2} className="small muted">Govt fee paid with customer's card</td></tr>}
+              {can(...FINANCE) && <tr><td>Our profit</td><td className="r"><Money v={profit} /></td></tr>}
+            </tbody></table>}
+            <div className="form g1">
+              {loss && !pkg && <div className="note neg">⚠ This job {loss}</div>}
+              <label>Paid now<input type="number" step="0.01" min="0" value={v.paid} onChange={(e) => set({ paid: num(e.target.value) })} /></label>
+              {v.paid > 0 && <label><Must>Paid into</Must><select required value={v.paidInto} onChange={(e) => set({ paidInto: e.target.value })}><option value="">Choose…</option>{lk.cashBooks.filter((c) => !c.archived && c.type === "debit" && !c.isCustomerCard && !c.isServiceAgentCard).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>}
+              <CreditNote customerId={v.customerId} extra={pkg ? sum(pkg.steps, (x) => (book?.isCustomerCard ? 0 : x.govFee) + x.serviceCharge * (1 + (vatOn ? rate / 100 : 0))) : total} />
+              {refused && <div className="wide err-box" role="alert">{refused}</div>}
+              <div className="wide row"><button className="btn" disabled={busy || !!refused}>{busy ? "Saving…" : "Save"}</button>{!pkg && <button type="button" className="lnk" onClick={() => set({ paid: total })}>Paid in full</button>}</div>
+            </div>
+          </Card>
+        </aside>
       </form>
     </Page>
   );
@@ -539,20 +556,23 @@ export function WorkItems() {
     <Page title="Work items">
       <Tabs value={show} onChange={(v) => setQuery({ show: v })} tabs={[["pending", "Pending"], ["overdue", "Overdue"], ["completed", "Completed"], ["all", "All"]]} />
       <Card>
-        <div className="row filters"><input key={q} placeholder="Search service, app. no, customer" defaultValue={q} onKeyDown={(e) => e.key === "Enter" && setQuery({ q: (e.target as HTMLInputElement).value })} />
+        <div className="row filters"><input key={q} type="search" aria-label={t("search.button")} title={t("ui.enterSearch")} placeholder="Search service, app. no, customer" defaultValue={q} onKeyDown={(e) => e.key === "Enter" && setQuery({ q: (e.target as HTMLInputElement).value })} />
           <select aria-label={t("pool.customers")} value={customer} onChange={(e) => setQuery({ customer: e.target.value })}><option value="">{t("pool.customers")}</option>{lk?.customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
           <select aria-label={t("work.expiry")} value={expiry} onChange={(e) => setQuery({ expiry: e.target.value })}><option value="">{t("work.anyExpiry")}</option><option value="expired">{t("work.expired")}</option><option value="soon">{t("work.soon")}</option><option value="none">{t("work.noExpiry")}</option></select>
           {expiry === "soon" && <label>{t("work.days")}<input key={days} type="number" min="0" max="3650" style={{ width: 80 }} defaultValue={days || lk?.settings.expiryWarningDays} onKeyDown={(e) => e.key === "Enter" && setQuery({ days: (e.target as HTMLInputElement).value })} onBlur={(e) => e.target.value !== (days || String(lk?.settings.expiryWarningDays)) && setQuery({ days: e.target.value })} /></label>}
+          <ClearFilters keys={["q", "customer", "expiry", "days", "invoice"]} />
         </div>
         {data && data.length >= 500 && <p className="note">{t("work.first500")}</p>}
         {error && <ErrorBox error={error} />}
         {lk && <Table rows={rows} rowKey={(r) => r.id} cols={[
-          { h: "Invoice", c: (r) => can(...OFFICE) ? <a href={`#/invoices/${r.invoiceId}`}>{r.txnNo}</a> : r.txnNo },
+          { h: "Invoice", c: (r) => can(...OFFICE) ? <a className="nowrap" href={`#/invoices/${r.invoiceId}`}>{r.txnNo}</a> : r.txnNo },
           { h: "Date", c: (r) => <D v={r.date} /> },
           { h: "Customer", c: (r) => nameIn(lk.customers, r.customerId) },
           { h: "Service", c: (r) => <>{r.application}{r.applicationNo && <div className="small muted">{r.applicationNo}</div>}</> },
           { h: "Due", c: (r) => r.dueDate ? <span className={r.workStatus !== "completed" && r.dueDate < todayStr() ? "neg" : ""}>{fmtDate(r.dueDate)}</span> : "" },
           { h: t("work.expiry"), c: (r) => { const n = daysUntil(r.expiryDate); return n === null ? "" : <>{fmtDate(r.expiryDate)}<div className={"small " + (n < 0 ? "neg" : "muted")}>{t(n < 0 ? "work.expiredAgo" : "work.left", { n: Math.abs(n) })}</div></>; } },
+          ...(rows?.some((r) => r.staffId) ? [{ h: t("work.assigned"), c: (r: RecordRow) => nameIn(lk.staff, r.staffId) }] : []),
+          { h: t("work.state"), c: (r) => r.workStatus === "completed" ? <Badge text={t("work.finished")} tone="green" /> : r.dueDate && r.dueDate < todayStr() ? <Badge text={t("work.overdue")} tone="red" /> : <Badge text={t("work.open")} tone="amber" /> },
           { h: "Done by / paid from", c: (r) => <WorkRow r={r} onSaved={reload} /> },
         ]} />}
       </Card>
@@ -579,12 +599,12 @@ function WorkRow({ r, onSaved }: { r: RecordRow; onSaved: () => void }) {
     onSaved();
   };
   return (
-    <div className="row">
-      <select value={v.agentId} onChange={(e) => pick(e.target.value)}><option value="">In-house</option>{live(lk.agents, v.agentId).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>
-      <select value={v.cashBookId} onChange={(e) => setV({ ...v, cashBookId: e.target.value })}><option value="">Paid from…</option>{live(lk.cashBooks, v.cashBookId).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
+    <div className="work-do">
+      <select aria-label={t("pool.agent")} value={v.agentId} onChange={(e) => pick(e.target.value)}><option value="">In-house</option>{live(lk.agents, v.agentId).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>
+      <select aria-label={t("bulk.cashBookId")} value={v.cashBookId} onChange={(e) => setV({ ...v, cashBookId: e.target.value })}><option value="">Paid from…</option>{live(lk.cashBooks, v.cashBookId).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
       {v.agentId && <>
-        <input type="number" step="0.01" title="Agent commission" disabled={locked} style={{ width: 90 }} value={v.agentCommission} onChange={(e) => setV({ ...v, agentCommission: num(e.target.value) })} />
-        <input type="number" step="0.01" title="Agent fee" disabled={locked} style={{ width: 90 }} value={v.agentFee} onChange={(e) => setV({ ...v, agentFee: num(e.target.value) })} />
+        <input type="number" step="0.01" title="Agent commission" aria-label={t("pool.commission")} disabled={locked} value={v.agentCommission} onChange={(e) => setV({ ...v, agentCommission: num(e.target.value) })} />
+        <input type="number" step="0.01" title="Agent fee" aria-label={t("bulk.agentFee")} disabled={locked} value={v.agentFee} onChange={(e) => setV({ ...v, agentFee: num(e.target.value) })} />
       </>}
       <button className="btn2 sm" onClick={() => save("save")}>Save</button>
       {r.workStatus === "completed"
