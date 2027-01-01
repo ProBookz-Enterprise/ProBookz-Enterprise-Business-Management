@@ -11,7 +11,8 @@ namespace ProBookz.Tests;
 [Collection("app")]
 public class AccessTests(AppFixture app)
 {
-    private const string Today = "2026-12-20";
+    // the real day: the lists show the present month when no dates are given
+    private static readonly string Today = ProBookz.Infrastructure.LedgerLoader.DubaiNow().ToString("yyyy-MM-dd");
     private static string Text(JsonElement e) => e.ValueKind == JsonValueKind.Undefined ? "" : e.GetRawText();
     private static object Row(Guid customer, Guid? book = null, Guid? agent = null) => new
     {
@@ -372,7 +373,7 @@ public class AccessTests(AppFixture app)
         var book = (await owner.Ok("GET", "/cash-books"))[0].GetProperty("id").GetGuid();
         await owner.Ok("POST", "/expenses", new { type = "staff_advance", category = "Staff advance", hrStaffId = other, paidFromType = "cashBook", paidFromId = book, amount = 321, date = Today, description = "Advance Colleague" });
         Assert.Equal(0, (await me.Ok("GET", "/expenses")).GetArrayLength());
-        var st = Text(await me.Ok("GET", $"/cash-books/{book}/statement?from=2026-12-01&to=2026-12-31"));
+        var st = Text(await me.Ok("GET", $"/cash-books/{book}/statement?from={Today}&to={Today}"));
         Assert.Contains("321", st); Assert.DoesNotContain("Colleague", st);
     }
 

@@ -11,7 +11,7 @@ namespace ProBookz.Api.Common;
 /// A POST with an Idempotency-Key is saved once (GAP-027). The key, the data and the answer are saved in one transaction: a double click waits for the first
 /// request and gets its answer, a repeat after a lost connection gets the stored answer, and a request that failed leaves no key behind. Without the header
 /// nothing changes. A repeat needs the same access as the first request: the roles and the plan of the endpoint are checked before the stored answer is given, and an
-/// answer made for another role is not shown. After 30 days the key is forgotten. Only for groups that call <see cref="SaveOnceExtensions.SaveOnce"/>; the answers are stored, so never use it where an answer holds a secret link.
+/// answer made for another role, or for a role that was not kept, is not shown. After 30 days the key is forgotten. Only for groups that call <see cref="SaveOnceExtensions.SaveOnce"/>; the answers are stored, so never use it where an answer holds a secret link.
 /// </summary>
 public sealed class SaveOnceFilter(AppDbContext db, ITenantContext tenant) : IEndpointFilter
 {
@@ -52,10 +52,13 @@ public sealed class SaveOnceFilter(AppDbContext db, ITenantContext tenant) : IEn
         if (!isNew)
         {
             var saved = await db.SavedRequests.AsNoTracking().SingleAsync(x => x.Key == key);
-            var same = saved.Request == what || saved.Request.StartsWith(what + " "); // without a role: saved before this was added
+            var same = saved.Request == what || saved.Request.StartsWith(what + " ");
             if (!same || saved.UserId != tenant.UserId)
                 return Results.Json(new { error = "This Idempotency-Key was already used for another request. Nothing was saved.", code = "key_reused" }, statusCode: 409);
-            if (saved.Request != what && saved.Request != request)
+            // saved by a version that did not keep the role: nobody can tell who may see this answer, so nobody gets it. The request is not run again either.
+            if (saved.Request == what)
+                return Results.Json(new { error = "This was saved already. The answer can't be shown again after the app was updated. Nothing was saved again. Look in the list.", code = "access_unknown" }, statusCode: 409);
+            if (saved.Request != request)
                 return Results.Json(new { error = "This was saved already, but your access has changed since then. Nothing was saved again. Look in the list.", code = "access_changed" }, statusCode: 409);
             http.Response.Headers["Idempotent-Replay"] = "true";
             return saved.Response == "" ? Results.StatusCode(saved.Status) : Results.Text(saved.Response, "application/json", statusCode: saved.Status);

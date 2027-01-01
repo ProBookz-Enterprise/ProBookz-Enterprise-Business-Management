@@ -78,6 +78,75 @@ public class ReviewP03Tests(AppFixture app)
     }
 
     [DbFact]
+    public async Task An_answer_saved_before_roles_were_kept_is_never_shown_again()
+    {
+        // review of the follow-up: a request saved by the app before the follow-up has no role or staff file with it
+        var owner = await app.Business();
+        var customer = await owner.Create("/customers", new { name = "Customer" });
+        var person = await app.Member(owner, "manager");
+        var member = Id((await owner.Ok("GET", "/team")).GetProperty("members").EnumerateArray().Single(m => m.GetProperty("userId").GetGuid() == person.UserId));
+        var book = await owner.Create("/cash-books", new { name = "Bank", type = "debit" });
+        var pay = new { fromType = "customer", fromId = customer, toType = "cashBook", toId = book, amount = 50, date = Today };
+        (string Path, object Body, string List)[] requests = [("/bulk-entry", new[] { Row(customer) }, "/records"), ("/invoices", Doc(customer, 100), "/invoices"), ("/payments", pay, "/payments")];
+        var keys = requests.Select(_ => NewKey()).ToArray();
+        for (var i = 0; i < keys.Length; i++) Assert.Equal(200, (await person.Call("POST", requests[i].Path, requests[i].Body, keys[i])).Status);
+        // the row as the older app wrote it, with something in the answer that only a manager may see
+        await AppFixture.Sql(app.AdminDb, $$"""UPDATE saved_requests SET request = split_part(request, ' ', 1) || ' ' || split_part(request, ' ', 2), response = '{"secretOfManager":123}' WHERE tenant_id = '{{owner.TenantId}}'""");
+        var before = new List<int>(); foreach (var r in requests) before.Add(await Count(owner, r.List));
+        var owes = await Owes(owner, customer);
+
+        foreach (var role in new[] { "staff", "manager" }) // the same role gets no answer either: nobody can tell for which role it was made
+        {
+            await owner.Ok("PUT", "/team/members/" + member, new { role, active = true });
+            for (var i = 0; i < keys.Length; i++)
+            {
+                Assert.Equal(200, await person.Status("GET", requests[i].List)); // the page itself is still open to this role
+                var (status, body) = await person.Call("POST", requests[i].Path, requests[i].Body, keys[i]);
+                Assert.DoesNotContain("secretOfManager", body.ToString());
+                Assert.Equal((409, "access_unknown"), (status, body.TryGetProperty("code", out var code) ? code.GetString() : ""));
+                Assert.Equal(before[i], await Count(owner, requests[i].List));
+            }
+        }
+        Assert.Equal(owes, await Owes(owner, customer));
+    }
+
+    [DbFact]
+    public async Task Every_other_change_of_access_stops_a_repeat_too()
+    {
+        var owner = await app.Business();
+        var customer = await owner.Create("/customers", new { name = "Customer" });
+        var (one, two) = (await owner.Create("/staff", new { name = "One" }), await owner.Create("/staff", new { name = "Two" }));
+        var person = await app.Member(owner, "staff", one);
+        var member = Id((await owner.Ok("GET", "/team")).GetProperty("members").EnumerateArray().Single(m => m.GetProperty("userId").GetGuid() == person.UserId));
+        var key = NewKey();
+        async Task<(int, string?)> again() { var (s, b) = await person.Call("POST", "/bulk-entry", new[] { Row(customer) }, key); return (s, s == 200 ? null : b.TryGetProperty("code", out var c) ? c.GetString() : ""); }
+        Task tenant(string set) => AppFixture.Sql(app.AdminDb, $"UPDATE tenants SET {set} WHERE id = '{owner.TenantId}'");
+        Assert.Equal((200, null), await again());
+
+        // another staff file
+        await owner.Ok("PUT", "/team/members/" + member, new { role = "staff", staffId = two, active = true });
+        Assert.Equal((409, "access_changed"), await again());
+        await owner.Ok("PUT", "/team/members/" + member, new { role = "staff", staffId = one, active = true });
+        Assert.Equal((200, null), await again());
+        // the subscription ended: the business can only read
+        await tenant("status = 'suspended'");
+        Assert.Equal((402, "read_only"), await again());
+        await tenant("status = 'active', paid_until = now() + interval '1 year'");
+        Assert.Equal((200, null), await again());
+        Assert.Equal(1, await Count(owner, "/records"));
+
+        // the plan no longer has the page
+        var cheque = new { chequeNo = "1", chequeDate = Today, amount = 500, customerId = customer };
+        var k2 = NewKey();
+        Assert.Equal(200, (await owner.Call("POST", "/cheques-in", cheque, k2)).Status);
+        await tenant("plan = 'basic'");
+        Assert.Equal(403, (await owner.Call("POST", "/cheques-in", cheque, k2)).Status);
+        await tenant("plan = 'full'");
+        Assert.Equal(200, (await owner.Call("POST", "/cheques-in", cheque, k2)).Status);
+        Assert.Equal(1, await Count(owner, "/cheques-in"));
+    }
+
+    [DbFact]
     public async Task A_failure_late_in_the_request_leaves_nothing()
     {
         // the first row is fine, the second is refused inside the same save: no entry, no number used, no key

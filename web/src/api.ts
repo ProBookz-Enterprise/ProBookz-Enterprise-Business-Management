@@ -89,7 +89,8 @@ export async function request<T = unknown>(method: string, path: string, body?: 
 
 /**
  * Saves once (the server knows the key): a double click gets the answer of the first click, and the same form sent again after a lost connection
- * is not saved a second time. After a definite answer the key is forgotten, so saving the same thing again on purpose works.
+ * is not saved a second time. After a definite answer the key is forgotten, so saving the same thing again on purpose works. "It was saved already, but the
+ * answer can't be shown" (access_...) keeps the key: pressing Save again must not save it twice.
  */
 const unanswered = new Map<string, { key: string; at: number; running?: Promise<unknown> }>();
 function post<T>(path: string, body: unknown): Promise<T> {
@@ -102,7 +103,7 @@ function post<T>(path: string, body: unknown): Promise<T> {
   unanswered.set(id, mine);
   const running = request<T>("POST", path, body, true, mine.key).then(
     (r) => { unanswered.delete(id); return r; },
-    (e) => { if (e instanceof ApiError && e.status > 0 && e.status < 500) unanswered.delete(id); else mine.running = undefined; throw e; });
+    (e) => { if (e instanceof ApiError && e.status > 0 && e.status < 500 && !e.code?.startsWith("access_")) unanswered.delete(id); else mine.running = undefined; throw e; });
   mine.running = running;
   return running;
 }
