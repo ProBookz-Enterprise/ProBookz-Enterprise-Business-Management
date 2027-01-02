@@ -3,6 +3,7 @@ import { api, type Session } from "../api";
 import { t } from "../i18n";
 import { go, toastErr, useAuth } from "../lib";
 import type { Key } from "../locales/en";
+import { AuthFrame } from "../ui";
 
 type AuthResult = { accessToken: string; session: Session };
 
@@ -17,16 +18,16 @@ export function Login() {
     catch (err) { toastErr(err); } finally { setBusy(false); }
   };
   return (
-    <div className="auth">
+    <AuthFrame>
       <form className="card form g1" onSubmit={submit}>
-        <div><h1>{t("app.name")}</h1><p className="muted">{t("auth.signInTo")}</p></div>
+        <div><h1>{t("auth.signInTo")}</h1></div>
         <label>{t("auth.email")}<input type="email" required autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} /></label>
         <label>{t("auth.password")}<input type="password" required autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} /></label>
         <button className="btn" disabled={busy}>{busy ? t("auth.signingIn") : t("auth.signIn")}</button>
         <p className="muted small">{t("auth.forgot")}</p>
         <p className="muted small">{t("auth.newBusiness")} <a href="#/register">{t("auth.startTrial")}</a></p>
       </form>
-    </div>
+    </AuthFrame>
   );
 }
 
@@ -41,7 +42,7 @@ export function Register() {
     catch (err) { toastErr(err); } finally { setBusy(false); }
   };
   return (
-    <div className="auth">
+    <AuthFrame>
       <form className="card form g1" onSubmit={submit}>
         <div><h1>{t("auth.trialTitle")}</h1><p className="muted">{t("auth.trialHelp")}</p></div>
         <label>{t("auth.businessName")}<input required value={v.businessName} onChange={set("businessName")} /></label>
@@ -51,7 +52,7 @@ export function Register() {
         <button className="btn" disabled={busy}>{busy ? t("auth.creating") : t("auth.create")}</button>
         <p className="muted small">{t("auth.haveAccount")} <a href="#/">{t("auth.signIn")}</a></p>
       </form>
-    </div>
+    </AuthFrame>
   );
 }
 
@@ -68,7 +69,7 @@ export function AcceptInvite({ token }: { token: string }) {
     catch (err) { toastErr(err); }
   };
   return (
-    <div className="auth">
+    <AuthFrame>
       <form className="card form g1" onSubmit={submit}>
         <h1>{t("auth.join")}</h1>
         {error && <div className="err-box" role="alert">{error}</div>}
@@ -80,7 +81,7 @@ export function AcceptInvite({ token }: { token: string }) {
           <button className="btn">{t("auth.joinBusiness", { business: info.business })}</button>
         </>}
       </form>
-    </div>
+    </AuthFrame>
   );
 }
 
@@ -100,7 +101,7 @@ export function ResetPassword({ token }: { token: string }) {
     catch (err) { toastErr(err); } finally { setBusy(false); }
   };
   return (
-    <div className="auth">
+    <AuthFrame>
       <form className="card form g1" onSubmit={submit}>
         <h1>{t("auth.newPasswordTitle")}</h1>
         {error && <><div className="err-box" role="alert">{error}</div><a href="#/">{t("auth.backToSignIn")}</a></>}
@@ -111,6 +112,6 @@ export function ResetPassword({ token }: { token: string }) {
           <button className="btn" disabled={busy}>{busy ? t("ui.saving") : t("auth.saveSignIn")}</button>
         </>}
       </form>
-    </div>
+    </AuthFrame>
   );
 }

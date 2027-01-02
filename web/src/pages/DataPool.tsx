@@ -86,7 +86,7 @@ export function DataPool() {
       {approver && approvals && waiting && f.status !== "pending" && <button className="btn" disabled={busy} onClick={() => everyone("final")}>{t("pool.allFinal")}</button>}
     </>}>
       <Card>
-        <div className="row" role="group" aria-label={t("pool.period")}>
+        <div className="seg" role="group" aria-label={t("pool.period")}>
           {last.map(([k, a, b]) => <button key={k} className="btn2 sm" aria-pressed={!everything && query.get("from") === a && query.get("to") === b} onClick={() => change({ period: null, from: a, to: b })}>{t(k)}</button>)}
           <button className="btn2 sm" aria-pressed={everything} onClick={() => change({ period: "all", from: null, to: null })}>{t("pool.all")}</button>
         </div>
@@ -106,16 +106,15 @@ export function DataPool() {
         {edit && lk && <RecordEditor key={edit.id + edit.rowVersion} r={edit} onDone={() => { setEdit(null); void reload(); }} />}
         {history && <History r={history} close={() => setHistory(null)} />}
         {data && <div className="row pager" role="status">
-          <span>{t("pool.found", { n: data.total })}{data.rejected > 0 && <span className="muted"> {t("pool.foundRejected", { n: data.rejected })}</span>} · {t("pool.sumFee")} <Money v={data.totals.amount} /> · {t("pool.sumService")} <Money v={data.totals.serviceCharge} /> · {t("pool.sumTotal")} <Money v={data.totals.custTotal} />{data.totals.profit !== null && <> · {t("pool.sumProfit")} <Money v={data.totals.profit} /></>}</span>
+          <div className="sumline"><span><b>{t("pool.found", { n: data.total })}</b>{data.rejected > 0 && <> {t("pool.foundRejected", { n: data.rejected })}</>}</span>{([["pool.sumFee", data.totals.amount], ["pool.sumService", data.totals.serviceCharge], ["pool.sumTotal", data.totals.custTotal], ["pool.sumProfit", data.totals.profit]] as const).map(([k, v]) => v !== null && <span key={k}>{t(k)} <b><Money v={v} /></b></span>)}</div>
           <Pager d={data} loading={loading} />
         </div>}
-        {lk && <Table rows={rows} rowKey={(r) => r.id} cols={[
+        {lk && <Table className="pool" rows={rows} rowKey={(r) => r.id} cols={[
           ...(mgr ? [{ h: "✓", c: (r: RecordRow) => <input type="checkbox" aria-label={t("pool.choose", { no: r.txnNo })} checked={chosen.has(r.id)} onChange={(e) => pick(r, e.target.checked)} /> }] : []),
-          { h: t("pool.date"), c: (r) => <><D v={r.date} /><div className="small muted nowrap" title={t("pool.typedAt")}>{fmtDT(r.submitDate)}</div></> },
+          { h: t("pool.date"), c: (r) => <><D v={r.date} /><div className="small muted" title={t("pool.typedAt")}><span className="nowrap">{fmtDT(r.submitDate)}</span></div></> },
           { h: t("pool.no"), c: (r) => r.invoiceId ? <a className="nowrap" href={`#/invoices/${r.invoiceId}`}>{r.txnNo}</a> : <span className="nowrap">{r.txnNo}</span> },
-          { h: t("pool.customer"), c: (r) => nameIn(lk.customers, r.customerId) },
+          { h: t("pool.customerAgent"), c: (r) => <>{nameIn(lk.customers, r.customerId)}{r.agentId && <div className="small muted" title={t("pool.agent")}>{nameIn(lk.agents, r.agentId)}</div>}</> },
           { h: t("pool.service"), c: (r) => <>{r.application}{r.applicationNo && <div className="small muted">{r.applicationNo}</div>}</> },
-          { h: t("pool.agent"), c: (r) => nameIn(lk.agents, r.agentId) },
           { h: t("pool.fee"), r: true, c: (r) => <Money v={r.amount} /> },
           { h: t("pool.charge"), r: true, c: (r) => <Money v={r.serviceCharge} /> },
           { h: t("pool.total"), r: true, c: (r) => <Money v={r.custTotal} /> },
@@ -133,7 +132,7 @@ export function DataPool() {
             </span>
           ) },
         ]} />}
-        {mgr && rows && rows.length > 0 && <div className="row sel">
+        {mgr && rows && rows.length > 0 && <div className={"row sel" + (chosen.size ? " on" : "")}>
           <button className="btn2 sm" onClick={() => { const on = !pageChosen; setChosen((c) => { const x = new Map(c); for (const r of rows) if (on) x.set(r.id, { version: r.rowVersion, total: r.custTotal, status: r.status, no: r.txnNo }); else x.delete(r.id); return x; }); }}>{t(pageChosen ? "pool.unchoosePage" : "pool.choosePage")}</button>
           {chosen.size > 0 && <>
             <b>{t("pool.chosen", { n: chosen.size })}</b>

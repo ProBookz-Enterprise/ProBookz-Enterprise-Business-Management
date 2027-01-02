@@ -24,6 +24,7 @@ export const en = {
   "app.chooseHelp": "You no longer have access to the business you had open, or none was chosen.",
   "app.trial": "Free trial: {n} days left (ends {date}). Contact ProBookz to activate your plan.",
   "app.trial_one": "Free trial: {n} day left (ends {date}). Contact ProBookz to activate your plan.",
+  "app.onTrial": "free trial",
   "app.readOnly": "{reason} You can still view and export.",
   "app.switched": "You are now working in {business}.",
 
@@ -93,7 +94,7 @@ export const en = {
   "dash.monthNet": "This month net", "dash.monthSub": "Profit {profit} · expenses {expenses}",
   "dash.pending": "Pending work", "dash.overdue": "{n} overdue", "dash.noneOverdue": "none overdue", "dash.openWork": "Open the work list", "dash.waiting": "Waiting approval", "dash.review": "Review",
   "dash.alerts": "Needs attention", "dash.clear": "All clear.", "dash.urgent": "Urgent", "dash.soon": "Soon", "dash.info": "Info",
-  "dash.week": "Last 7 days", "dash.bar": "{date}: sales {sales}", "dash.barProfit": "{date}: sales {sales}, profit {profit}",
+  "dash.week": "Sales, last 7 days", "dash.weekSub": "{from} to {to}", "dash.legendSales": "Sales", "dash.legendProfit": "Profit", "dash.alertsSub": "Most urgent first", "dash.position": "Cash and bank", "dash.positionSub": "Balances on {date}", "dash.inAccounts": "Total in accounts", "dash.card1": "Business cards", "dash.bar": "{date}: sales {sales}", "dash.barProfit": "{date}: sales {sales}, profit {profit}",
   "dash.account": "Account", "dash.balance": "Balance", "dash.card": "Card", "dash.owed": "Owed", "dash.available": "Available", "dash.due": "Due", "dash.dueBy": "{amount} by {date}",
   "dash.reminders": "Reminders", "dash.date": "Date", "dash.type": "Type", "dash.reminder": "Reminder", "dash.amount": "Amount", "dash.all": "All",
 
@@ -173,7 +174,7 @@ export const en = {
   "pool.export": "Export CSV", "pool.period": "Period", "pool.month": "This month", "pool.m3": "3 months", "pool.m12": "12 months", "pool.all": "All", "pool.customers": "All customers", "pool.agents": "All agents", "pool.staff": "All staff", "pool.books": "All cash books",
   "pool.anyStatus": "Any status", "pool.waiting": "Waiting approval", "pool.pending": "Pending", "pool.managerOk": "Manager OK", "pool.approved": "Approved", "pool.rejected": "Rejected", "pool.anyKind": "Entries and invoices", "pool.kindEntry": "Entries (BILL)", "pool.kindInvoice": "Invoice lines",
   "pool.batch": "Only the entries of one bulk entry batch.", "pool.noBatch": "Show all", "pool.found": "{n} entries", "pool.found_one": "{n} entry", "pool.foundRejected": "({n} rejected, not in the sums)", "pool.sumFee": "Govt fee", "pool.sumService": "Service", "pool.sumTotal": "Customer total", "pool.sumProfit": "Profit",
-  "pool.prev": "Newer", "pool.next": "Older", "pool.page": "Page {page} of {pages}", "pool.date": "Date", "pool.typedAt": "When it was entered", "pool.no": "No", "pool.customer": "Customer", "pool.service": "Service", "pool.agent": "Agent", "pool.fee": "Govt fee", "pool.charge": "Service", "pool.serviceCharge": "Service charge", "pool.commission": "Agent commission", "pool.total": "Cust. total", "pool.profit": "Profit", "pool.status": "Status",
+  "pool.prev": "Newer", "pool.next": "Older", "pool.page": "Page {page} of {pages}", "pool.date": "Date", "pool.typedAt": "When it was entered", "pool.no": "No", "pool.customer": "Customer", "pool.customerAgent": "Customer / agent", "pool.service": "Service", "pool.agent": "Agent", "pool.fee": "Govt fee", "pool.charge": "Service", "pool.serviceCharge": "Service charge", "pool.commission": "Agent commission", "pool.total": "Cust. total", "pool.profit": "Profit", "pool.status": "Status",
   "pool.edit": "Edit", "pool.approve": "Approve", "pool.restore": "Restore", "pool.restored": "Restored.", "pool.delete": "Delete", "pool.deleted": "Deleted.", "pool.deleteTitle": "Delete {no}?", "pool.deleteText": "The entry leaves all lists and balances. The audit log keeps it. To keep it visible, reject it instead.", "pool.history": "History",
   "pool.allManager": "Approve all found (manager)", "pool.allFinal": "Final approval for all found", "pool.allFound": "All entries of the present filters:", "pool.choose": "Choose {no}", "pool.choosePage": "Choose this page", "pool.unchoosePage": "Unchoose this page", "pool.chosen": "{n} chosen", "pool.clearChoice": "Clear the choice", "pool.approveN": "Approve {n} (manager)", "pool.finalN": "Final approval for {n}",
   "pool.scope": "{n} entries, customer total {total}.", "pool.scope_one": "{n} entry, customer total {total}.", "pool.notFit": "{n} others that you chose are not in this step and stay as they are.", "pool.notFit_one": "{n} other that you chose is not in this step and stays as it is.", "pool.noneFit": "None of these entries is in this step.", "pool.tooMany": "{n} entries were found, but only {max} can be decided at a time. Use a shorter period.",
@@ -192,7 +193,7 @@ export const en = {
   "inv.present": "Present version", "inv.revision": "Revision {n}", "inv.replaced": "REPLACED", "inv.isOld": "This is revision {n}. It was replaced on {date} by {who}.", "inv.versions": "Earlier versions", "inv.version": "Version", "inv.firstIssue": "As first issued", "inv.replacedOn": "Replaced on",
   "inv.for": "For {name}", "inv.dueOn": "Work due {date}", "inv.expiresOn": "Document expires {date}", "inv.notCharged": "Rejected, not charged", "inv.rejectedTotal": "Rejected lines, not charged",
 
-  "work.assigned": "Assigned to", "work.state": "Work status", "work.open": "Pending", "work.overdue": "Overdue", "work.finished": "Completed",
+  "work.assigned": "Assigned to", "work.state": "Due / status", "work.open": "Pending", "work.overdue": "Overdue", "work.finished": "Completed",
   "work.expiry": "Document expiry", "work.anyExpiry": "Any expiry", "work.expired": "Expired", "work.soon": "Expires soon", "work.noExpiry": "No expiry date", "work.days": "Within days", "work.left": "{n} days left", "work.left_one": "{n} day left", "work.expiredAgo": "expired {n} days ago", "work.expiredAgo_one": "expired {n} day ago", "work.first500": "Only the first 500 work items are shown. Use the filters.",
 } as const;
 

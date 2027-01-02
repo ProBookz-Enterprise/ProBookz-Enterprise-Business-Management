@@ -1,7 +1,8 @@
 /* Reusable UI pieces: layout blocks, tables, form fields, generic record form. */
 import { useState, type FormEvent, type ReactNode } from "react";
 import { t } from "./i18n";
-import { fmtDate, money, setQuery, monthStart, todayStr, useAuth, useRoute } from "./lib";
+import { Icon, type IconName } from "./icons";
+import { fmtDate, money, setQuery, monthStart, todayStr, useAuth, useLookups, useRoute } from "./lib";
 import { placeOf } from "./nav";
 
 /** The title of every page, with its place in the menu above it. `at` names the menu page when the address alone does not say it. */
@@ -32,32 +33,47 @@ export function ClearFilters({ keys }: { keys: string[] }) {
   const { query } = useRoute();
   return keys.some((k) => query.get(k)) ? <button type="button" className="lnk" onClick={() => setQuery(Object.fromEntries(keys.map((k) => [k, null])))}>{t("ui.clearFilters")}</button> : null;
 }
-export const Card = ({ title, children, actions, className }: { title?: ReactNode; children: ReactNode; actions?: ReactNode; className?: string }) => (
+/** `sub` is a short line under the title: what the block covers, or for which period. */
+export const Card = ({ title, sub, children, actions, className }: { title?: ReactNode; sub?: ReactNode; children: ReactNode; actions?: ReactNode; className?: string }) => (
   <section className={"card " + (className ?? "")}>
-    {(title || actions) && <div className="card-head">{title && <h2>{title}</h2>}{actions && <div className="row noprint">{actions}</div>}</div>}
+    {(title || actions) && <div className="card-head">{title && <div><h2>{title}</h2>{sub && <p>{sub}</p>}</div>}{actions && <div className="row noprint">{actions}</div>}</div>}
     {children}
   </section>
 );
 export const Loading = () => <div className="muted pad loading" role="status">{t("ui.loading")}</div>;
 export const ErrorBox = ({ error }: { error: string }) => <div className="err-box" role="alert">{error}</div>;
-export const Empty = ({ text = t("ui.empty") }: { text?: string }) => <div className="muted pad empty">{text}</div>;
+export const Empty = ({ text = t("ui.empty") }: { text?: string }) => <div className="muted pad empty"><Icon name="empty" />{text}</div>;
 export const Money = ({ v, className }: { v: number | null | undefined; className?: string }) => <span className={"num " + (className ?? "") + ((v ?? 0) < 0 ? " neg" : "")}>{money(v)}</span>;
-export const D = ({ v }: { v: string | null | undefined }) => <>{fmtDate(v)}</>;
+export const D = ({ v }: { v: string | null | undefined }) => <span className="nowrap">{fmtDate(v)}</span>;
 export function Badge({ text, tone = "grey" }: { text: string; tone?: "green" | "red" | "amber" | "blue" | "grey" }) {
   return <span className={"badge " + tone}>{text}</span>;
 }
+/** The currency of the business in front of an amount; counts and dates stay as they are. */
+export function Figure({ value }: { value: ReactNode }) {
+  const currency = useLookups()?.settings.currency;
+  return <>{currency && isMoney(value) && <><small className="cur">{currency}</small> </>}{value}</>;
+}
+const isMoney = (v: ReactNode): v is string => typeof v === "string" && /^-?[\d,]+\.\d\d$/.test(v);
+/** One key figure. Ink for every amount; only a negative one, and `red` (money that goes out or is owed by us), has a colour of its own. */
 export const Stat = ({ label, value, tone, sub, to }: { label: string; value: ReactNode; tone?: string; sub?: ReactNode; /** the page behind this figure */ to?: string }) => (
-  <div className={"stat " + (tone ?? "")}><div className="stat-label">{to ? <a href={"#" + to}>{label}</a> : label}</div><div className="stat-value">{value}</div>{sub && <div className="stat-sub">{sub}</div>}</div>
+  <div className={"stat " + (isMoney(value) && value.startsWith("-") ? "red" : value === "0.00" ? "" : tone ?? "")}><div className="stat-label">{to ? <a href={"#" + to}>{label}</a> : label}</div><div className="stat-value"><Figure value={value} /></div>{sub && <div className="stat-sub">{sub}</div>}</div>
 );
+/** Smaller figures in one strip: counts and the second row of a dashboard. */
+export const Strip = ({ items }: { items: { icon: IconName; label: string; value: ReactNode; sub?: ReactNode }[] }) => items.length ? (
+  <div className="strip">{items.map((i) => <div key={i.label}><span className="tile"><Icon name={i.icon} /></span><div><small>{i.label}</small><b className="stat-value"><Figure value={i.value} /></b></div>{i.sub && <div className="stat-sub">{i.sub}</div>}</div>)}</div>
+) : null;
+/** The frame of the pages before sign-in: product name above one card. */
+export const AuthFrame = ({ children }: { children: ReactNode }) => <div className="auth"><div className="auth-in"><Brand />{children}</div></div>;
+export const Brand = () => <div className="brand"><span className="mark" aria-hidden="true">P.</span><div><strong>{t("app.name")}</strong><small>{t("app.edition")}</small></div></div>;
 
 export interface Col<T> { h: string; r?: boolean; c: (row: T) => ReactNode; total?: (rows: T[]) => number }
-export function Table<T>({ cols, rows, empty, rowKey, onRow }: { cols: Col<T>[]; rows: T[] | undefined; empty?: string; rowKey?: (r: T, i: number) => string; onRow?: (r: T) => void }) {
+export function Table<T>({ cols, rows, empty, rowKey, onRow, className }: { className?: string; cols: Col<T>[]; rows: T[] | undefined; empty?: string; rowKey?: (r: T, i: number) => string; onRow?: (r: T) => void }) {
   if (!rows) return <Loading />;
   if (rows.length === 0) return <Empty text={empty} />;
   const hasTotals = cols.some((c) => c.total);
   return (
     <div className="table-wrap">
-      <table>
+      <table className={className}>
         <thead><tr>{cols.map((c, i) => <th key={i} className={c.r ? "r" : ""}>{c.h}</th>)}</tr></thead>
         <tbody>
           {rows.map((r, i) => (

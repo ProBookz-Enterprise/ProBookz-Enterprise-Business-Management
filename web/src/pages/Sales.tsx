@@ -188,12 +188,12 @@ export function InvoiceForm({ id, kind: kindProp }: { id?: string; kind: string 
                   <tr key={i}>
                     <td className="w-desc"><input list="services" aria-label={`${t("pool.service")} ${i + 1}`} value={l.description} onChange={(e) => setLine(i, { description: e.target.value })} onBlur={() => { if (l.description !== existing.data?.invoice.lines.find((x) => x.id === l.id)?.description) void byRule(i); }} placeholder="e.g. Visa renewal" /></td>
                     <td><input aria-label={`${t("bulk.applicationNo")} ${i + 1}`} value={l.applicationNo} onChange={(e) => setLine(i, { applicationNo: e.target.value })} /></td>
-                    <td style={{ width: 70 }}><input type="number" min="1" step="1" aria-label={`${t("inv.qty")} ${i + 1}`} value={l.qty} onChange={(e) => setLine(i, { qty: num(e.target.value) })} /></td>
+                    <td className="w-qty"><input type="number" min="1" step="1" aria-label={`${t("inv.qty")} ${i + 1}`} value={l.qty} onChange={(e) => setLine(i, { qty: num(e.target.value) })} /></td>
                     <td className="w-num"><input type="number" step="0.01" aria-label={`${t("bulk.amount")} ${i + 1}`} value={l.govFee} onChange={(e) => setLine(i, { govFee: num(e.target.value) })} /></td>
                     <td className="w-num"><input type="number" step="0.01" aria-label={`${t("bulk.serviceCharge")} ${i + 1}`} value={l.serviceFee} onChange={(e) => setLine(i, { serviceFee: num(e.target.value) })} /></td>
                     <td className="w-num"><input type="number" step="0.01" aria-label={`${t("bulk.cusDiscount")} ${i + 1}`} value={l.discount} onChange={(e) => setLine(i, { discount: num(e.target.value) })} /></td>
-                    <td style={{ width: 150 }}><input type="date" aria-label={`${t("inv.lineDue")} ${i + 1}`} value={l.dueDate ?? ""} onChange={(e) => setLine(i, { dueDate: e.target.value || null })} /></td>
-                    <td style={{ width: 150 }}><input type="date" aria-label={`${t("inv.lineExpiry")} ${i + 1}`} value={l.expiryDate ?? ""} onChange={(e) => setLine(i, { expiryDate: e.target.value || null })} /></td>
+                    <td className="w-date"><input type="date" aria-label={`${t("inv.lineDue")} ${i + 1}`} value={l.dueDate ?? ""} onChange={(e) => setLine(i, { dueDate: e.target.value || null })} /></td>
+                    <td className="w-date"><input type="date" aria-label={`${t("inv.lineExpiry")} ${i + 1}`} value={l.expiryDate ?? ""} onChange={(e) => setLine(i, { expiryDate: e.target.value || null })} /></td>
                     {has("documents") && <td><EmployeeSelect label={`${t("people.employee")} ${i + 1}`} employees={employees} lk={lk} customerId={head.customerId} value={l.beneficiaryId ?? ""} onChange={(x) => setLine(i, { beneficiaryId: x || null })} /></td>}
                     <td><button type="button" className="lnk red" aria-label={t("bulk.remove", { n: i + 1 })} onClick={() => setLines(lines.length > 1 ? lines.filter((_, j) => j !== i) : [blankLine()])}>✕</button></td>
                   </tr>
@@ -564,15 +564,15 @@ export function WorkItems() {
         </div>
         {data && data.length >= 500 && <p className="note">{t("work.first500")}</p>}
         {error && <ErrorBox error={error} />}
-        {lk && <Table rows={rows} rowKey={(r) => r.id} cols={[
-          { h: "Invoice", c: (r) => can(...OFFICE) ? <a className="nowrap" href={`#/invoices/${r.invoiceId}`}>{r.txnNo}</a> : r.txnNo },
-          { h: "Date", c: (r) => <D v={r.date} /> },
+        {lk && <Table className="work" rows={rows} rowKey={(r) => r.id} cols={[
+          { h: "Invoice", c: (r) => <>{can(...OFFICE) ? <a className="nowrap ref" href={`#/invoices/${r.invoiceId}`}>{r.txnNo}</a> : <b className="nowrap">{r.txnNo}</b>}<div className="small muted"><D v={r.date} /></div></> },
           { h: "Customer", c: (r) => nameIn(lk.customers, r.customerId) },
           { h: "Service", c: (r) => <>{r.application}{r.applicationNo && <div className="small muted">{r.applicationNo}</div>}</> },
-          { h: "Due", c: (r) => r.dueDate ? <span className={r.workStatus !== "completed" && r.dueDate < todayStr() ? "neg" : ""}>{fmtDate(r.dueDate)}</span> : "" },
-          { h: t("work.expiry"), c: (r) => { const n = daysUntil(r.expiryDate); return n === null ? "" : <>{fmtDate(r.expiryDate)}<div className={"small " + (n < 0 ? "neg" : "muted")}>{t(n < 0 ? "work.expiredAgo" : "work.left", { n: Math.abs(n) })}</div></>; } },
+          { h: t("work.expiry"), c: (r) => { const n = daysUntil(r.expiryDate); return n === null ? "" : <><D v={r.expiryDate} /><div className={"small nowrap " + (n < 0 ? "neg" : "muted")}>{t(n < 0 ? "work.expiredAgo" : "work.left", { n: Math.abs(n) })}</div></>; } },
           ...(rows?.some((r) => r.staffId) ? [{ h: t("work.assigned"), c: (r: RecordRow) => nameIn(lk.staff, r.staffId) }] : []),
-          { h: t("work.state"), c: (r) => r.workStatus === "completed" ? <Badge text={t("work.finished")} tone="green" /> : r.dueDate && r.dueDate < todayStr() ? <Badge text={t("work.overdue")} tone="red" /> : <Badge text={t("work.open")} tone="amber" /> },
+          { h: t("work.state"), c: (r) => { const late = r.workStatus !== "completed" && !!r.dueDate && r.dueDate < todayStr(); return <>
+            {r.workStatus === "completed" ? <Badge text={t("work.finished")} tone="green" /> : late ? <Badge text={t("work.overdue")} tone="red" /> : <Badge text={t("work.open")} tone="amber" />}
+            {r.dueDate && <div className={"small due" + (late ? " neg" : "")}><D v={r.dueDate} /></div>}</>; } },
           { h: "Done by / paid from", c: (r) => <WorkRow r={r} onSaved={reload} /> },
         ]} />}
       </Card>

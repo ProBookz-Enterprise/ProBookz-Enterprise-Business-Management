@@ -6,7 +6,7 @@ import { Toasts, daysUntil, fmtDate, invalidateLookups, useAuth, useLookupsFaile
 import { Icon } from "./icons";
 import { FOCUS, MENU, NEW_ITEMS, placeOf, ruleFor, type Group, type NavItem, type Rule } from "./nav";
 import { Palette } from "./Palette";
-import { Page, initials } from "./ui";
+import { AuthFrame, Brand, Page, initials } from "./ui";
 import { AcceptInvite, Login, Register, ResetPassword } from "./pages/Auth";
 import { Dashboard } from "./pages/Dashboard";
 import { BulkEntry } from "./pages/Bulk";
@@ -79,7 +79,7 @@ export function App() {
 
   if (!auth.ready) return <div className="auth"><div className="muted" role="status">{t("app.loading")}</div></div>;
   if (auth.offline)
-    return <div className="auth"><div className="card"><h1>{t("app.offline")}</h1><p className="muted">{t("app.offlineHelp")}</p><button className="btn" onClick={auth.retry}>{t("app.retry")}</button></div></div>;
+    return <AuthFrame><div className="card"><h1>{t("app.offline")}</h1><p className="muted">{t("app.offlineHelp")}</p><button className="btn" onClick={auth.retry}>{t("app.retry")}</button></div></AuthFrame>;
   if (a === "invite" && b) return <><AcceptInvite token={b} /><Toasts /></>;
   if (a === "reset" && b) return <><ResetPassword token={b} /><Toasts /></>;
   if (!auth.session) return <>{a === "register" ? <Register /> : <Login />}<Toasts /></>;
@@ -92,12 +92,12 @@ function ChooseBusiness() {
   const { session, switchTo, signOut } = useAuth();
   const list = session!.businesses;
   return (
-    <div className="auth"><div className="card form g1">
+    <AuthFrame><div className="card form g1">
       <h1>{t(list.length ? "app.choose" : "app.noBusiness")}</h1>
       <p className="muted">{t(list.length ? "app.chooseHelp" : "app.noBusinessHelp")}</p>
       {list.map((x) => <button key={x.tenantId} className="btn2" onClick={() => switchTo(x.tenantId)}>{x.name} · {t(`role.${x.role}`)}</button>)}
       <button className="btn" onClick={signOut}>{t("app.signOut")}</button>
-    </div></div>
+    </div></AuthFrame>
   );
 }
 
@@ -105,9 +105,11 @@ function NoAccess({ rule }: { rule: Rule }) {
   const { biz, has } = useAuth();
   const plan = rule.module && !has(rule.module);
   return (
-    <Page title={t("app.noAccess")}>
-      <p>{plan ? t("app.noAccessPlan", { plan: t(`plan.${biz!.plan}`), business: biz!.name }) : t("app.noAccessRole", { role: t(`role.${biz!.role}`), business: biz!.name })}</p>
-      <p><a href="#/">{t("app.backHome")}</a></p>
+    <Page title={t("app.noAccess")} sub="">
+      <section className="card locked"><span className="tile amber"><Icon name="alert" /></span><div>
+        <p>{plan ? t("app.noAccessPlan", { plan: t(`plan.${biz!.plan}`), business: biz!.name }) : t("app.noAccessRole", { role: t(`role.${biz!.role}`), business: biz!.name })}</p>
+        <a href="#/">{t("app.backHome")}</a>
+      </div></section>
     </Page>
   );
 }
@@ -141,6 +143,7 @@ function Shell({ session, route }: { session: Session; route: Route }) {
   const own = route.parts[0] === "admin" || route.parts[0] === "account";
   const content = own ? (route.parts[0] === "admin" && !session.user.isSuperAdmin ? null : screen(route)) : !biz ? <SuperAdmin /> : rule && !allows(rule) ? <NoAccess rule={rule} /> : screen(route);
   const trialLeft = biz?.status === "trial" && !session.readOnly ? daysUntil(biz.trialEndsOn) : null;
+  const trialText = trialLeft !== null && t("app.trial", { n: trialLeft, date: fmtDate(biz!.trialEndsOn) }), lastDays = trialLeft !== null && trialLeft <= 7;
   const newItems = biz && !session.readOnly && NEW_ITEMS.some(allows);
 
   return (
@@ -148,13 +151,13 @@ function Shell({ session, route }: { session: Session; route: Route }) {
       <a className="skip" href="#main" onClick={(e) => { e.preventDefault(); main.current?.focus(); }}>{t("app.skip")}</a>
       {open && <div className="shade" onClick={() => setOpen(false)} />}
       <nav id="menu" aria-label={t("app.menu")} className={"side" + (open ? " open" : "")} onClick={(e) => (e.target as HTMLElement).closest("a") && setOpen(false)}>
-        <div className="brand"><span className="mark" aria-hidden="true">P.</span><div><strong>{t("app.name")}</strong><small>{t("app.edition")}</small></div></div>
+        <Brand />
         <div className="side-in">
           {biz && <div className="grp">{t("nav.workspace")}</div>}
           {biz && MENU.map((g) => <MenuGroup key={g.id} g={g} items={g.items.filter(allows)} place={place} open={groups.has(g.id)} toggle={toggle} />)}
           {session.user.isSuperAdmin && <><div className="grp">{t("nav.platform")}</div><a href="#/admin" className={"nav1" + (route.parts[0] === "admin" ? " on" : "")} aria-current={route.parts[0] === "admin" ? "page" : undefined}><Icon name="business" />{t("nav.superAdmin")}</a></>}
         </div>
-        {biz && <div className="side-foot"><b>{biz.name}</b><span>{t("app.plan", { plan: t(`plan.${biz.plan}`) })}</span></div>}
+        {biz && <div className={"side-foot" + (session.readOnly || lastDays ? " warn" : "")}><b>{t("app.plan", { plan: t(`plan.${biz.plan}`) })}</b>{trialText && <span>{trialText}</span>}</div>}
       </nav>
       <div className="main">
         <header className="top">
@@ -167,15 +170,16 @@ function Shell({ session, route }: { session: Session; route: Route }) {
                   {session.businesses.map((b) => <option key={b.tenantId} value={b.tenantId}>{b.name}</option>)}
                 </select>
               : <b title={biz?.name}>{biz?.name}</b>}
+            {biz && <small className="plan">{t("app.plan", { plan: t(`plan.${biz.plan}`) })}{trialLeft !== null && " · " + t("app.onTrial")}</small>}
             {biz && <small className="role-m">{t(`role.${biz.role}`)}</small>}
           </div>
           {biz && <button className="find" aria-haspopup="dialog" aria-keyshortcuts="Control+K" onClick={() => setPalette("search")}><Icon name="search" /><span>{t("search.button")}</span><kbd>Ctrl K</kbd></button>}
           <span className="push" />
           {newItems && <button className="btn" aria-haspopup="dialog" onClick={() => setPalette("new")}>+ {t("new.button")}</button>}
           <a className="who" href="#/account" title={t("app.account")}><span className="mono round" aria-hidden="true">{initials(session.user.name)}</span><span className="who-text"><b>{session.user.name}</b>{biz && <small>{t(`role.${biz.role}`)}</small>}</span></a>
-          <button className="btn2 out" title={t("app.signOut")} onClick={auth.signOut}><Icon name="out" /><span>{t("app.signOut")}</span></button>
+          <button className="btn2 out" title={t("app.signOut")} aria-label={t("app.signOut")} onClick={auth.signOut}><Icon name="out" /></button>
         </header>
-        {trialLeft !== null && <div className="banner">{t("app.trial", { n: trialLeft, date: fmtDate(biz!.trialEndsOn) })}</div>}
+        {trialText && lastDays && <div className="banner">{trialText}</div>}
         {session.readOnly && <div className="banner">{t("app.readOnly", { reason: session.readOnly })}</div>}
         {biz && listsFailed && <div className="banner" role="alert">{t("app.listsFailed")} <button className="lnk" onClick={invalidateLookups}>{t("app.retry")}</button></div>}
         <main id="main" ref={main} tabIndex={-1}>
